@@ -6,6 +6,7 @@ import { estadoDaVerificacaoJson } from './acompanhamentos.js';
 import { estadoDaPasta } from '../../../domain/entities/estadoDaPasta.js';
 import { motivoSemVerificacao } from '../../../domain/entities/motivoSemVerificacao.js';
 import { NumeroCNJ } from '../../../domain/entities/NumeroCNJ.js';
+import { numerosDoMembro } from '../plugins/acessoDoMembro.js';
 
 /** Teto da lista de processos sem verificação no painel; `naoVerificados` segue com o total. */
 export const LIMITE_DA_LISTA_SEM_VERIFICACAO = 100;
@@ -56,11 +57,24 @@ export function rotasDoPainel(
        * nas ordens de grandeza de um escritório, e o dia em que doer a saída é
        * desnormalizar o estado numa coluna, não espalhar três consultas aqui.
        */
-      const [carteira, baixadas, baixadasHoje] = await Promise.all([
-        acompanhamento.listar(ws),
-        pecas ? pecas.historicoDeBaixas(ws, { limite: 6 }) : Promise.resolve([]),
-        pecas ? pecas.baixadasDesde(ws, inicioDoDia) : Promise.resolve(0),
-      ]);
+      const membro = numerosDoMembro(req);
+      const [carteiraInteira, baixadasInteiras, baixadasHojeDoEscritorio] =
+        await Promise.all([
+          acompanhamento.listar(ws),
+          pecas
+            ? pecas.historicoDeBaixas(ws, { limite: membro ? 200 : 6 })
+            : Promise.resolve([]),
+          pecas ? pecas.baixadasDesde(ws, inicioDoDia) : Promise.resolve(0),
+        ]);
+      // Estagiário (v0.74.0): só os processos atribuídos a ele. A contagem de peças baixadas
+      // hoje é do escritório inteiro e não sai para ele.
+      const carteira = membro
+        ? carteiraInteira.filter((a) => membro.has(a.numero))
+        : carteiraInteira;
+      const baixadas = membro
+        ? baixadasInteiras.filter((b) => membro.has(b.numeroProcesso)).slice(0, 6)
+        : baixadasInteiras;
+      const baixadasHoje = membro ? 0 : baixadasHojeDoEscritorio;
 
       let ativos = 0;
       let pedemProvidencia = 0;

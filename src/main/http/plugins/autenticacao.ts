@@ -2,6 +2,7 @@ import { timingSafeEqual } from 'node:crypto';
 import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
 import fp from 'fastify-plugin';
 import type { ServicoContas } from '../../../application/services/ServicoContas.js';
+import type { EscopoDoMembro } from '../../../domain/entities/Equipe.js';
 import type { Usuario } from '../../../domain/entities/Usuario.js';
 import type { RepositorioChavesApi } from '../../../domain/ports/RepositorioChavesApi.js';
 import { tokenDoCabecalho } from '../../../infrastructure/seguranca/sessao.js';
@@ -21,6 +22,11 @@ declare module 'fastify' {
     usuario?: Usuario;
     /** Token da sessão em curso — só para conseguir encerrá-la no logout. */
     tokenDeSessao?: string;
+    /**
+     * Presente quando quem entrou é ESTAGIÁRIO de um escritório (v0.74.0). Aí `workspace` é o
+     * do titular, e a trava `acessoDoMembro` limita as rotas e os processos a `numeros`.
+     */
+    membro?: { readonly usuarioId: string; readonly numeros: ReadonlySet<string> };
   }
 }
 
@@ -50,6 +56,13 @@ export interface OpcoesAutenticacao {
    * ausência de `PROCESSOVIVO_ADMIN_USUARIO`, que derruba uma chave.
    */
   readonly chavesDb?: RepositorioChavesApi;
+  /**
+   * Resolve o escritório do estagiário (v0.74.0). Presente sempre que há banco — inclusive com
+   * a equipe desligada, para o estagiário nunca cair num ambiente próprio e vazio.
+   */
+  readonly equipe?: {
+    escopoDe(usuario: Usuario): Promise<EscopoDoMembro | 'encerrado' | undefined>;
+  };
 }
 
 /**
@@ -88,12 +101,20 @@ const autenticacaoPlugin: FastifyPluginAsync<OpcoesAutenticacao> = async (
       requisicao.tokenDeSessao = token;
       try {
         const usuario = await opcoes.contas.resolverSessao(token);
-        requisicao.usuario = usuario;
-        requisicao.workspace = usuario.workspace;
-        // O rate limit por conta é o que sustenta o cadastro ABERTO: sem ele,
-        // um cadastro abusivo gastaria a cota compartilhada do CNJ, que é
-        // nacional, e o bloqueio cairia em cima de todos os assinantes.
-        requisicao.identidadeDaChave = `u:${usuario.id}`;
+        const escopo = opcoes.equipe ? await opcoes.equipe.escopoDe(usuario) : undefined;
+        // Estagiário com acesso encerrado: a sessão não vale (cai no 401 abaixo, como sessão
+        // expirada). Nunca no workspace próprio dele, que é vazio e sem assinatura.
+        if (escopo !== 'encerrado') {
+          requisicao.usuario = usuario;
+          requisicao.workspace = escopo ? escopo.workspace : usuario.workspace;
+          if (escopo) {
+            requisicao.membro = { usuarioId: usuario.id, numeros: escopo.numeros };
+          }
+          // O rate limit por conta é o que sustenta o cadastro ABERTO: sem ele,
+          // um cadastro abusivo gastaria a cota compartilhada do CNJ, que é
+          // nacional, e o bloqueio cairia em cima de todos os assinantes.
+          requisicao.identidadeDaChave = `u:${usuario.id}`;
+        }
       } catch {
         // Sessão expirada não é erro aqui: cai para chave de API, e se não
         // houver, a rota protegida responde 401 logo abaixo. Derrubar a

@@ -9,6 +9,18 @@ na raiz do projeto, ou o campo `versao` na resposta de `GET /health`.
 
 ---
 
+## [0.74.0] — 2026-11-29
+
+**Equipe do escritório: o advogado convida estagiários e escolhe os processos que cada um acompanha.** Pedido de clientes (escritórios com muitos processos). Desligado por padrão (`PROCESSOVIVO_EQUIPE_HABILITADA=false`); **ligar só com a Política de Privacidade v1.8 publicada** (quem convida passa a compartilhar dados dos processos com outra pessoa). Migração só aditiva, sem dependência nova. A cobrança por estagiário (cerca de R$ 50 por mês, editável no /admin) fica para a próxima versão.
+
+- **Convite por e-mail** em "Minha conta" → cartão **Equipe**: o link (`/?convite=…`) vale uma vez, por 7 dias, e também aparece na tela para copiar. O banco guarda só o hash do token. O estagiário cria nome e senha e já entra; a conta dele não ganha teste nem carteira própria.
+- **O estagiário vê só os processos atribuídos**: Atualizações, Meus processos, a tela do processo, peças, Pasta digital, leitor e as IAs, pelo acesso do advogado ao tribunal, **sem nunca ver a senha**. Pode marcar "cumprido".
+- **Trava no servidor, por lista fechada** (`plugins/acessoDoMembro.ts`): toda rota que não está na lista é negada (403), inclusive rota criada amanhã. Calendário, custos, cobrança, credenciais do tribunal, Drive, vigilância por OAB, acompanhar/deixar de acompanhar e a própria equipe ficam só com o titular. As listas do escritório são cortadas na rota para os processos do estagiário. A tela esconde o que daria 403 e mostra de qual escritório ele é.
+- **E-mail de atualizações para os dois**: o titular recebe o de sempre; cada estagiário recebe o mesmo formato só com os processos dele (e também o aviso de "sem verificar").
+- **Encerrar o acesso** derruba as sessões do estagiário na hora, apaga as atribuições e recusa o login seguinte (`acesso_encerrado`). Uma conta de outro escritório nunca lê nem altera a equipe alheia (404).
+- **Limites e IA**: no máximo 20 pessoas e 20 convites pendentes por escritório. O estagiário usa os limites de IA da conta do escritório (as análises dele contam no mesmo teto do dia). O registro de acesso do Marco Civil grava a conta do próprio estagiário.
+- **Dados:** tabelas novas `membros_equipe`, `convites_equipe` e `atribuicoes_equipe`. Rotas novas em `/v1/equipe/*` (convite e aceite públicos, com o token no corpo e nunca na URL do servidor).
+
 ## [0.72.0] — 2026-11-28
 
 **As Atualizações passam a mostrar o que está no Projudi antes de sair no Diário.** Até aqui a verificação automática (a cada 12 horas) lia só o DataJud, que atualiza com atraso, e o Diário, que só traz o que foi publicado; o Projudi só era lido ao abrir o processo, e o que ele mostrava ficava na tela. Agora, para as contas que cadastraram o acesso ao tribunal (hoje, TJGO), a varredura lê também o Projudi. Migração só aditiva, sem dependência nova; variável nova `SYNC_PROJUDI_HABILITADO`, ligada por padrão (decisão do dono, 28/11/2026).

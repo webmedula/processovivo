@@ -893,6 +893,44 @@ const ESQUEMA = [
      ON registros_de_acesso (instante)`,
   `CREATE INDEX IF NOT EXISTS idx_registros_de_acesso_ip
      ON registros_de_acesso (ip, instante)`,
+
+  // Equipe do escritório (v0.74.0). Três tabelas novas e aditivas; nenhuma coluna mexida.
+  //
+  // `membros_equipe`: UMA linha por conta de estagiário (PRIMARY KEY no usuário: um estagiário,
+  // um escritório). `encerrado_em` preenchido = não entra mais; a linha fica para que a conta
+  // não vire, por omissão, uma conta comum com carteira vazia.
+  `CREATE TABLE IF NOT EXISTS membros_equipe (
+     usuario_id   TEXT PRIMARY KEY REFERENCES usuarios(id) ON DELETE CASCADE,
+     workspace    TEXT NOT NULL,
+     criado_em    TEXT NOT NULL,
+     encerrado_em TEXT
+   )`,
+  `CREATE INDEX IF NOT EXISTS idx_membros_equipe_workspace
+     ON membros_equipe (workspace)`,
+  // Convite: só o HASH do token (como sessão e recuperação de senha). O e-mail fica porque o
+  // titular precisa ver a quem convidou; nada além disso.
+  `CREATE TABLE IF NOT EXISTS convites_equipe (
+     id            TEXT PRIMARY KEY,
+     workspace     TEXT NOT NULL,
+     email         TEXT NOT NULL,
+     hash_token    TEXT NOT NULL UNIQUE,
+     criado_em     TEXT NOT NULL,
+     expira_em     TEXT NOT NULL,
+     aceito_em     TEXT,
+     cancelado_em  TEXT
+   )`,
+  `CREATE INDEX IF NOT EXISTS idx_convites_equipe_workspace
+     ON convites_equipe (workspace)`,
+  // Quais processos (20 dígitos) cada estagiário acompanha, dentro do escritório.
+  `CREATE TABLE IF NOT EXISTS atribuicoes_equipe (
+     workspace  TEXT NOT NULL,
+     usuario_id TEXT NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
+     numero     TEXT NOT NULL,
+     criado_em  TEXT NOT NULL,
+     PRIMARY KEY (workspace, usuario_id, numero)
+   )`,
+  `CREATE INDEX IF NOT EXISTS idx_atribuicoes_equipe_numero
+     ON atribuicoes_equipe (workspace, numero)`,
 ];
 
 /**

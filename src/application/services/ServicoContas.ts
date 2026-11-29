@@ -157,6 +157,41 @@ export class ServicoContas {
     return this.criarConta(normalizarEmail(dados.email), dados.nome, SENHA_AUSENTE);
   }
 
+  /**
+   * Confere a senha nova sem gravar nada (barato: só tamanho e formato). O aceite do convite
+   * da equipe usa ANTES de gastar o link, pela mesma razão da redefinição de senha: um erro de
+   * digitação não pode queimar o convite.
+   *
+   * @throws {SenhaFracaError}
+   */
+  validarSenhaNova(senha: string): void {
+    this.senhas.validar(senha);
+  }
+
+  /**
+   * Conta de ESTAGIÁRIO (v0.74.0): nasce pelo convite do titular e já entra. Diferente do
+   * cadastro comum, NÃO ganha teste de assinatura nem carteira própria — ela só existe para
+   * trabalhar dentro do escritório que convidou (quem liga a conta ao escritório é o
+   * `ServicoEquipe`, logo depois).
+   *
+   * @throws {EmailInvalidoError} {EmailJaCadastradoError} {SenhaFracaError}
+   */
+  async cadastrarMembro(dados: DadosDeCadastro): Promise<SessaoAberta> {
+    const email = normalizarEmail(dados.email);
+    const senhaGuardada = this.senhas.guardar(dados.senha);
+    const usuario = await this.repositorio.criar({
+      email,
+      nome: dados.nome.trim() || email.split('@')[0] || 'Estagiário',
+      senhaGuardada,
+    });
+    return this.abrirSessao(usuario);
+  }
+
+  /** Derruba as sessões abertas de uma conta (o titular encerrou o acesso do estagiário). */
+  async encerrarSessoesDe(usuarioId: string): Promise<void> {
+    await this.repositorio.encerrarSessoesDe(usuarioId);
+  }
+
   /** A conta tem senha própria? `false` para a que nasceu pelo Google e ainda não criou uma. */
   async temSenha(usuario: Usuario): Promise<boolean> {
     const achado = await this.repositorio.porEmail(usuario.email);

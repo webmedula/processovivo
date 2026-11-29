@@ -130,6 +130,8 @@ import type { ResumidorDeProcesso } from '../../src/domain/ports/ResumidorDeProc
 import { RepositorioResumosSqlite } from '../../src/infrastructure/persistencia/sqlite/RepositorioResumosSqlite.js';
 import { RegistroDeAcessosSqlite } from '../../src/infrastructure/persistencia/sqlite/RegistroDeAcessosSqlite.js';
 import type { RegistroDeAcessos } from '../../src/domain/ports/RegistroDeAcessos.js';
+import { ServicoEquipe } from '../../src/application/services/ServicoEquipe.js';
+import { RepositorioEquipeSqlite } from '../../src/infrastructure/persistencia/sqlite/RepositorioEquipeSqlite.js';
 
 /**
  * Hash de senha BARATO, só para teste.
@@ -355,6 +357,15 @@ export interface OpcoesAplicacaoDeTeste {
     /** Para o teste ler o que o login registra no log (v0.67.1). Padrão: silencioso. */
     readonly logger?: Logger;
   };
+  /**
+   * Equipe do escritório (v0.74.0). Ausente = desligada (o padrão de produção); o vínculo de
+   * quem já é estagiário vale nos dois casos.
+   */
+  readonly equipe?: {
+    readonly habilitada?: boolean;
+    readonly notificador?: Notificador;
+    readonly urlBase?: string;
+  };
   /** Liga a área administrativa. Ausente por padrão — mesma regra de `comAssinaturas`. */
   readonly admin?: {
     readonly usuario: string;
@@ -436,6 +447,7 @@ export function aplicacaoDeTeste(
 
   const preferenciasNotificacao = new RepositorioNotificacaoSqlite(db);
   const notificacao = new ServicoNotificacao({
+    equipe: { destinatarios: (ws) => equipe.destinatariosDoAviso(ws) },
     preferencias: preferenciasNotificacao,
     acompanhamentos: repositorio,
     notificador: opcoes.notificador ?? new NotificadorEspiao(),
@@ -892,7 +904,22 @@ export function aplicacaoDeTeste(
       : {}),
   });
 
+  const equipe = new ServicoEquipe({
+    habilitada: opcoes.equipe?.habilitada ?? false,
+    repositorio: new RepositorioEquipeSqlite(db),
+    usuarios,
+    contas,
+    tokens: tokensDeSessao,
+    numerosDaCarteira: async (ws) =>
+      new Set((await repositorio.listar(ws)).map((a) => a.numero)),
+    ...(opcoes.equipe?.notificador ? { notificador: opcoes.equipe.notificador } : {}),
+    urlBase: opcoes.equipe?.urlBase ?? 'https://app.exemplo.test',
+    logger: loggerSilencioso,
+    ...(opcoes.agora ? { agora: opcoes.agora } : {}),
+  });
+
   return {
+    equipe,
     buscarProcessoPorNumero: new BuscarProcessoPorNumero(orquestrador),
     buscarProcessosPorOab: new BuscarProcessosPorOab(orquestrador),
     orquestrador,

@@ -21,6 +21,7 @@ import { SCRIPT_MENU } from '../../src/main/http/ui/menuLateral.js';
 import { SCRIPT_SEM_VERIFICACAO } from '../../src/main/http/ui/semVerificacao.js';
 import { SCRIPT_APLICATIVO } from '../../src/main/http/ui/aplicativo.js';
 import { SCRIPT_INSTALAR } from '../../src/main/http/ui/instalarAplicativo.js';
+import { SCRIPT_EQUIPE } from '../../src/main/http/ui/equipe.js';
 
 /*
  * O console é JavaScript dentro de uma string.
@@ -66,6 +67,7 @@ describe.each([
   ['processos sem verificação', SCRIPT_SEM_VERIFICACAO],
   ['aplicativo instalável (registro do worker)', SCRIPT_APLICATIVO],
   ['instalar aplicativo (menu e aviso do celular)', SCRIPT_INSTALAR],
+  ['equipe do escritório (convite, cartão e modo estagiário)', SCRIPT_EQUIPE],
 ])('console web — o JavaScript da interface (%s)', (_nome, codigo) => {
   const linter = new Linter();
 
