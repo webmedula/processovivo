@@ -17,7 +17,10 @@ import type { Clock } from '../../../domain/ports/Clock.js';
 import { clockDoSistema } from '../../../domain/ports/Clock.js';
 import type { GatewayDePagamento } from '../../../domain/ports/GatewayDePagamento.js';
 import { TOPICO_DO_AVISO } from './mercadoPago.constantes.js';
-import { assinarAvisoParaTeste, validarAssinaturaDoWebhook } from './validacaoDeWebhook.js';
+import {
+  assinarAvisoParaTeste,
+  validarAssinaturaDoWebhook,
+} from './validacaoDeWebhook.js';
 
 export const SEGREDO_DO_GATEWAY_FALSO = 'segredo-sintetico-do-gateway-falso';
 
@@ -41,6 +44,10 @@ export class GatewayFalso implements GatewayDePagamento {
   readonly ambiente: AmbienteDoGateway = 'falso';
   readonly pedidos: PedidoDeAssinatura[] = [];
   readonly cancelamentos: string[] = [];
+  /** Cada mudança de valor pedida (v0.77.0), na ordem. */
+  readonly alteracoesDeValor: Array<{ id: string; valorEmCentavos: number }> = [];
+  /** Faz TODA mudança de valor falhar, para testar que a equipe não depende do gateway. */
+  falharAlteracoesDeValor = false;
   consultas = 0;
   /** Faz a PRÓXIMA chamada de rede falhar, uma vez (teste do caminho de indisponibilidade). */
   falharProximaChamada: 'indisponivel' | 'recusou' | undefined;
@@ -103,7 +110,8 @@ export class GatewayFalso implements GatewayDePagamento {
     this.disparaFalha();
     this.consultas++;
     const p = this.cobrancas.get(id) ?? this.pagamentos.get(id);
-    if (!p) throw new GatewayDePagamentoRecusouError(this.nome, 404, 'cobrança inexistente');
+    if (!p)
+      throw new GatewayDePagamentoRecusouError(this.nome, 404, 'cobrança inexistente');
     return p;
   }
 
@@ -111,7 +119,8 @@ export class GatewayFalso implements GatewayDePagamento {
     this.disparaFalha();
     this.consultas++;
     const p = this.pagamentos.get(id) ?? this.pagamentos.get(`pg:${id}`);
-    if (!p) throw new GatewayDePagamentoRecusouError(this.nome, 404, 'pagamento inexistente');
+    if (!p)
+      throw new GatewayDePagamentoRecusouError(this.nome, 404, 'pagamento inexistente');
     return p;
   }
 
@@ -123,9 +132,22 @@ export class GatewayFalso implements GatewayDePagamento {
 
   async cancelarAssinatura(id: string): Promise<void> {
     this.disparaFalha();
-    if (this.falharCancelamentos) throw new GatewayDePagamentoIndisponivelError(this.nome, 'cancelamento simulado');
+    if (this.falharCancelamentos)
+      throw new GatewayDePagamentoIndisponivelError(this.nome, 'cancelamento simulado');
     this.achar(id).estado = 'cancelada';
     this.cancelamentos.push(id);
+  }
+
+  async alterarValorDaAssinatura(id: string, valorEmCentavos: number): Promise<void> {
+    this.disparaFalha();
+    if (this.falharAlteracoesDeValor) {
+      throw new GatewayDePagamentoIndisponivelError(
+        this.nome,
+        'mudança de valor simulada',
+      );
+    }
+    this.achar(id).valorEmCentavos = valorEmCentavos;
+    this.alteracoesDeValor.push({ id, valorEmCentavos });
   }
 
   validarWebhook(entrada: EntradaDeWebhook): EventoDeWebhook {
@@ -176,7 +198,9 @@ export class GatewayFalso implements GatewayDePagamento {
       segredo: this.segredo,
       ts: opcoes.ts ?? Math.floor(this.clock.agora().getTime() / 1000),
       ...(opcoes.idDoRecurso !== undefined ? { idDoRecurso: opcoes.idDoRecurso } : {}),
-      ...(opcoes.idDaRequisicao !== undefined ? { idDaRequisicao: opcoes.idDaRequisicao } : {}),
+      ...(opcoes.idDaRequisicao !== undefined
+        ? { idDaRequisicao: opcoes.idDaRequisicao }
+        : {}),
     });
   }
 
@@ -186,7 +210,8 @@ export class GatewayFalso implements GatewayDePagamento {
 
   private achar(id: string): AssinaturaFalsa {
     const a = this.assinaturas.get(id);
-    if (!a) throw new GatewayDePagamentoRecusouError(this.nome, 404, 'assinatura inexistente');
+    if (!a)
+      throw new GatewayDePagamentoRecusouError(this.nome, 404, 'assinatura inexistente');
     return a;
   }
 

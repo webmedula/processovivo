@@ -356,7 +356,7 @@ function formularioPlano(){
 
 function formularioRegras(){
   var r=estado.catalogo.regras;
-  var h='<div class="cartao"><h3 class="sec">Teste e carência</h3>';
+  var h='<div class="cartao"><h3 class="sec">Teste, carência e equipe</h3>';
   h+='<div class="grade">'+
     '<div><label class="rotulo" for="rg-dias">Dias de teste</label>'+
       '<input id="rg-dias" type="number" min="1" max="90" value="'+esc(r.diasDeTeste)+'"></div>'+
@@ -364,9 +364,12 @@ function formularioRegras(){
       '<select id="rg-plano">'+opcoesDePlano(r.planoDoTeste)+'</select></div>'+
     '<div><label class="rotulo" for="rg-carencia">Dias de carência</label>'+
       '<input id="rg-carencia" type="number" min="0" max="60" value="'+esc(r.diasDeCarencia)+'"></div>'+
+    '<div><label class="rotulo" for="rg-membro">Preço por estagiário (R$ por mês)</label>'+
+      '<input id="rg-membro" inputmode="decimal" placeholder="50,00" value="'+esc(precoParaCampo(r.precoPorMembroEmCentavos))+'"></div>'+
     '</div>';
   h+='<div class="nota">Nada aqui é retroativo. O teste vale para contas criadas depois da mudança; '+
-    'a carência, a partir da próxima liberação de cada assinante.</div>';
+    'a carência, a partir da próxima liberação de cada assinante. O preço por estagiário vale para o próximo '+
+    'checkout e para quando a equipe de um escritório mudar; 0,00 = equipe sem cobrança.</div>';
   h+='<div class="grade" style="margin-top:12px"><button class="bt" id="rg-salvar">Salvar regras</button></div>';
   h+='<div id="rg-resultado" style="margin-top:10px"></div></div>';
   return h;
@@ -458,11 +461,16 @@ function salvarPlano(){
 }
 
 function salvarRegras(){
+  var membro=paraCentavos($('rg-membro').value);
+  if(membro===null||isNaN(membro)){
+    $('rg-resultado').innerHTML=erroBloco({message:'Preço por estagiário inválido. Use o formato 50,00 (0,00 para não cobrar).'});
+    return;
+  }
   var corpo={diasDeTeste:Number($('rg-dias').value),planoDoTeste:$('rg-plano').value,
-    diasDeCarencia:Number($('rg-carencia').value)};
+    diasDeCarencia:Number($('rg-carencia').value),precoPorMembroEmCentavos:membro};
   var bt=$('rg-salvar');bt.disabled=true;
   api('/admin/api/regras',{method:'PUT',body:corpo}).then(function(){
-    estado.avisoPlanos='Regras de teste e carência salvas.';
+    estado.avisoPlanos='Regras de teste, carência e equipe salvas.';
     renderPlanos();
   }).catch(function(e){bt.disabled=false;$('rg-resultado').innerHTML=erroBloco(e)});
 }

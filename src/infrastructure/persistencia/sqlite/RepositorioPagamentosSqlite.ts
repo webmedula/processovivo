@@ -27,6 +27,8 @@ interface LinhaCobranca {
   ultimo_pagamento_em: string | null;
   ultimo_pagamento: string | null;
   renovacao_cancelada_em: string | null;
+  membros_cobrados: number | null;
+  preco_por_membro_cobrado_centavos: number | null;
   criada_em: string;
   atualizada_em: string;
 }
@@ -61,10 +63,18 @@ function paraCobranca(l: LinhaCobranca): CobrancaRecorrente {
     estado: l.estado as EstadoDaRecorrencia,
     ...(l.proxima_cobranca ? { proximaCobranca: new Date(l.proxima_cobranca) } : {}),
     ...(l.metodo ? { meio: l.metodo as MeioDeCobranca } : {}),
-    ...(l.ultimo_pagamento_em ? { ultimoPagamentoEm: new Date(l.ultimo_pagamento_em) } : {}),
-    ...(l.ultimo_pagamento ? { ultimoPagamento: l.ultimo_pagamento as ResultadoDoPagamento } : {}),
+    ...(l.ultimo_pagamento_em
+      ? { ultimoPagamentoEm: new Date(l.ultimo_pagamento_em) }
+      : {}),
+    ...(l.ultimo_pagamento
+      ? { ultimoPagamento: l.ultimo_pagamento as ResultadoDoPagamento }
+      : {}),
     ...(l.renovacao_cancelada_em
       ? { renovacaoCanceladaEm: new Date(l.renovacao_cancelada_em) }
+      : {}),
+    ...(l.membros_cobrados ? { membrosCobrados: l.membros_cobrados } : {}),
+    ...(l.preco_por_membro_cobrado_centavos
+      ? { precoPorMembroCobradoEmCentavos: l.preco_por_membro_cobrado_centavos }
       : {}),
     criadaEm: new Date(l.criada_em),
     atualizadaEm: new Date(l.atualizada_em),
@@ -104,7 +114,9 @@ export class RepositorioPagamentosSqlite implements RepositorioPagamentos {
 
   async registrarAceiteDeTermos(a: AceiteDeTermos): Promise<void> {
     this.db
-      .prepare('INSERT INTO aceites_termos (workspace, versao, plano, aceito_em) VALUES (?, ?, ?, ?)')
+      .prepare(
+        'INSERT INTO aceites_termos (workspace, versao, plano, aceito_em) VALUES (?, ?, ?, ?)',
+      )
       .run(a.workspace, a.versao, a.plano, a.aceitoEm.toISOString());
   }
 
@@ -131,8 +143,9 @@ export class RepositorioPagamentosSqlite implements RepositorioPagamentos {
         `INSERT INTO cobrancas_recorrentes
            (referencia, workspace, plano, ciclo, valor_centavos, gateway, gateway_id, estado,
             proxima_cobranca, metodo, ultimo_pagamento_em, ultimo_pagamento,
-            renovacao_cancelada_em, criada_em, atualizada_em)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            renovacao_cancelada_em, criada_em, atualizada_em, membros_cobrados,
+            preco_por_membro_cobrado_centavos)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(...this.valores(c));
   }
@@ -151,7 +164,9 @@ export class RepositorioPagamentosSqlite implements RepositorioPagamentos {
     return l ? paraCobranca(l) : undefined;
   }
 
-  async maisRecenteDoWorkspace(workspace: string): Promise<CobrancaRecorrente | undefined> {
+  async maisRecenteDoWorkspace(
+    workspace: string,
+  ): Promise<CobrancaRecorrente | undefined> {
     const l = this.db
       .prepare(
         `SELECT * FROM cobrancas_recorrentes WHERE workspace = ?
@@ -195,7 +210,8 @@ export class RepositorioPagamentosSqlite implements RepositorioPagamentos {
         `UPDATE cobrancas_recorrentes SET
            workspace = ?, plano = ?, ciclo = ?, valor_centavos = ?, gateway = ?, gateway_id = ?,
            estado = ?, proxima_cobranca = ?, metodo = ?, ultimo_pagamento_em = ?,
-           ultimo_pagamento = ?, renovacao_cancelada_em = ?, atualizada_em = ?
+           ultimo_pagamento = ?, renovacao_cancelada_em = ?, atualizada_em = ?,
+           membros_cobrados = ?, preco_por_membro_cobrado_centavos = ?
          WHERE referencia = ?`,
       )
       .run(
@@ -212,6 +228,8 @@ export class RepositorioPagamentosSqlite implements RepositorioPagamentos {
         c.ultimoPagamento ?? null,
         iso(c.renovacaoCanceladaEm),
         c.atualizadaEm.toISOString(),
+        c.membrosCobrados ?? 0,
+        c.precoPorMembroCobradoEmCentavos ?? 0,
         c.referencia,
       );
   }
@@ -247,7 +265,10 @@ export class RepositorioPagamentosSqlite implements RepositorioPagamentos {
     return l ? paraPagamento(l) : undefined;
   }
 
-  async atualizarResultado(chave: string, resultado: ResultadoDoPagamento): Promise<void> {
+  async atualizarResultado(
+    chave: string,
+    resultado: ResultadoDoPagamento,
+  ): Promise<void> {
     this.db
       .prepare('UPDATE pagamentos_processados SET resultado = ? WHERE chave = ?')
       .run(resultado, chave);
@@ -259,12 +280,20 @@ export class RepositorioPagamentosSqlite implements RepositorioPagamentos {
         `INSERT INTO eventos_de_pagamento (workspace, referencia, tipo, detalhe, criado_em)
          VALUES (?, ?, ?, ?, ?)`,
       )
-      .run(e.workspace ?? null, e.referencia ?? null, e.tipo, e.detalhe ?? null, e.criadoEm.toISOString());
+      .run(
+        e.workspace ?? null,
+        e.referencia ?? null,
+        e.tipo,
+        e.detalhe ?? null,
+        e.criadoEm.toISOString(),
+      );
   }
 
   async ultimoEventoDoTipo(tipo: string): Promise<EventoDePagamento | undefined> {
     const l = this.db
-      .prepare('SELECT * FROM eventos_de_pagamento WHERE tipo = ? ORDER BY id DESC LIMIT 1')
+      .prepare(
+        'SELECT * FROM eventos_de_pagamento WHERE tipo = ? ORDER BY id DESC LIMIT 1',
+      )
       .get(tipo) as unknown as LinhaEvento | undefined;
     return l ? paraEvento(l) : undefined;
   }
@@ -293,6 +322,8 @@ export class RepositorioPagamentosSqlite implements RepositorioPagamentos {
       iso(c.renovacaoCanceladaEm),
       c.criadaEm.toISOString(),
       c.atualizadaEm.toISOString(),
+      c.membrosCobrados ?? 0,
+      c.precoPorMembroCobradoEmCentavos ?? 0,
     ];
   }
 }

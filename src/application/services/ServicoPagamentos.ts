@@ -11,6 +11,7 @@ import {
   CICLOS_VENDAVEIS,
   MESES_POR_CICLO,
   cicloDoPlano,
+  valorComEquipeEmCentavos,
   valorDoCicloEmCentavos,
 } from '../../domain/entities/Plano.js';
 import type { CicloDoPlano, Plano } from '../../domain/entities/Plano.js';
@@ -32,7 +33,10 @@ import type {
   CobrancaRecorrente,
   EventoDePagamento,
 } from '../../domain/ports/RepositorioPagamentos.js';
-import type { RepositorioPlanos } from '../../domain/ports/RepositorioPlanos.js';
+import type {
+  RepositorioPlanos,
+  RepositorioRegrasDeAssinatura,
+} from '../../domain/ports/RepositorioPlanos.js';
 import type { RepositorioUsuarios } from '../../domain/ports/RepositorioUsuarios.js';
 import type { ServicoAssinaturas } from './ServicoAssinaturas.js';
 
@@ -61,6 +65,21 @@ export interface OpcoesServicoPagamentos {
   readonly agora?: () => Date;
   /** Só para teste. */
   readonly gerarReferencia?: () => string;
+  /**
+   * Equipe cobrada (v0.77.0): o preço por estagiário vem das regras (editável no /admin) e a contagem,
+   * dos estagiários ATIVOS do escritório. Sem os dois, a equipe não entra no valor.
+   */
+  readonly regras?: RepositorioRegrasDeAssinatura;
+  readonly membrosAtivos?: (workspace: string) => Promise<number>;
+}
+
+/** O que a conta e a tela da equipe precisam saber da cobrança da equipe. Só números. */
+export interface EquipeNaCobranca {
+  /** Preço mensal por estagiário ativo; 0 = a equipe não é cobrada. */
+  readonly precoPorMembroEmCentavos: number;
+  readonly membrosAtivos: number;
+  /** Estagiários dentro do valor da recorrência atual (0 sem recorrência). */
+  readonly membrosCobrados: number;
 }
 
 export interface RecorrenciaVisivel {
@@ -72,8 +91,13 @@ export interface RecorrenciaVisivel {
   readonly renovacaoAutomatica: boolean;
   readonly proximaCobranca: string | null;
   readonly meio: MeioDeCobranca | null;
-  readonly ultimoPagamento: { readonly resultado: ResultadoDoPagamento; readonly em: string | null } | null;
+  readonly ultimoPagamento: {
+    readonly resultado: ResultadoDoPagamento;
+    readonly em: string | null;
+  } | null;
   readonly renovacaoCanceladaEm: string | null;
+  /** Estagiários dentro do valor (v0.77.0). */
+  readonly membrosCobrados: number;
 }
 
 export interface VisaoDePagamento {
@@ -89,6 +113,8 @@ export interface VisaoDePagamento {
    * autenticada da conta dona dele; nunca para o /admin, log ou rota pública.
    */
   readonly emailDaConta: string | null;
+  /** v0.77.0: o preço por estagiário e quantos o escritório tem. */
+  readonly equipe: EquipeNaCobranca;
 }
 
 /** O que o /admin mostra da última falha do gateway: quando, onde, o código e o motivo. Nada do pagador. */
@@ -119,7 +145,9 @@ export interface ResultadoDaReconciliacao {
  * tela (botão ausente) e pela rota (recusa): plano sem preço não se contrata, plano fora de venda
  * também não, e só os ciclos de `CICLOS_VENDAVEIS` são vendáveis nesta versão.
  */
-export function motivoDeNaoContratar(plano: Plano): MotivoDePagamentoRecusado | undefined {
+export function motivoDeNaoContratar(
+  plano: Plano,
+): MotivoDePagamentoRecusado | undefined {
   if (!plano.disponivelParaContratacao) return 'plano_nao_vendavel';
   if (!CICLOS_VENDAVEIS.includes(cicloDoPlano(plano))) return 'ciclo_nao_suportado';
   if (valorDoCicloEmCentavos(plano) === null) return 'plano_sem_preco';
@@ -127,10 +155,13 @@ export function motivoDeNaoContratar(plano: Plano): MotivoDePagamentoRecusado | 
 }
 
 const FRASE_DO_MOTIVO: Readonly<Record<MotivoDePagamentoRecusado, string>> = {
-  plano_sem_preco: 'Este plano ainda não tem preço publicado e não pode ser contratado pelo site.',
+  plano_sem_preco:
+    'Este plano ainda não tem preço publicado e não pode ser contratado pelo site.',
   plano_nao_vendavel: 'Este plano não está à venda.',
-  ciclo_nao_suportado: 'Este plano tem um ciclo de renovação que ainda não pode ser contratado pelo site.',
-  conta_sem_email: 'Esta conta não tem e-mail cadastrado; a assinatura online exige uma conta com e-mail.',
+  ciclo_nao_suportado:
+    'Este plano tem um ciclo de renovação que ainda não pode ser contratado pelo site.',
+  conta_sem_email:
+    'Esta conta não tem e-mail cadastrado; a assinatura online exige uma conta com e-mail.',
   ja_assinante:
     'Já existe uma assinatura com renovação automática ativa nesta conta. ' +
     'Para trocar de plano, cancele a renovação atual primeiro.',
@@ -144,7 +175,8 @@ const FRASE_DO_MOTIVO: Readonly<Record<MotivoDePagamentoRecusado, string>> = {
 /** Teto do e-mail do pagador: o mesmo do cadastro (`corpoCadastro`/login: 200 caracteres). */
 const TAMANHO_MAXIMO_DO_EMAIL = 200;
 
-const mascara = (id: string): string => (id.length > 8 ? `${id.slice(0, 4)}…${id.slice(-4)}` : '…');
+const mascara = (id: string): string =>
+  id.length > 8 ? `${id.slice(0, 4)}…${id.slice(-4)}` : '…';
 const brl = (centavos: number): string =>
   (centavos / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 
@@ -181,6 +213,8 @@ export class ServicoPagamentos {
   private readonly emailDoOperador: string | undefined;
   private readonly agora: () => Date;
   private readonly gerarReferencia: () => string;
+  private readonly regras: RepositorioRegrasDeAssinatura | undefined;
+  private readonly contarMembros: ((workspace: string) => Promise<number>) | undefined;
 
   constructor(opcoes: OpcoesServicoPagamentos) {
     this.gateway = opcoes.gateway;
@@ -194,7 +228,10 @@ export class ServicoPagamentos {
     this.versaoDosTermos = opcoes.versaoDosTermos;
     this.emailDoOperador = opcoes.emailDoOperador;
     this.agora = opcoes.agora ?? ((): Date => new Date());
-    this.gerarReferencia = opcoes.gerarReferencia ?? ((): string => randomBytes(24).toString('hex'));
+    this.gerarReferencia =
+      opcoes.gerarReferencia ?? ((): string => randomBytes(24).toString('hex'));
+    this.regras = opcoes.regras;
+    this.contarMembros = opcoes.membrosAtivos;
   }
 
   get ambiente(): AmbienteDoGateway {
@@ -216,11 +253,125 @@ export class ServicoPagamentos {
       contaComEmail: conta !== undefined,
       emailDaConta: conta?.email ?? null,
       recorrencia: c ? this.paraVisivel(c) : null,
+      equipe: await this.equipeNaCobranca(workspace, c),
       processando:
         c !== undefined &&
         c.estado === 'pendente' &&
         this.agora().getTime() - c.criadaEm.getTime() < JANELA_DO_CHECKOUT_EM_ABERTO_MS,
     };
+  }
+
+  /**
+   * O preço por estagiário e as contagens da equipe (v0.77.0). Nunca lança: regras ou equipe que não
+   * podem ser lidas viram "a equipe não é cobrada" (0), e o checkout segue com o valor do plano.
+   */
+  async equipeNaCobranca(
+    workspace: string,
+    cobranca?: CobrancaRecorrente,
+  ): Promise<EquipeNaCobranca> {
+    const c = cobranca ?? (await this.repo.maisRecenteDoWorkspace(workspace));
+    const { preco, membros } = await this.equipeAtual(workspace);
+    return {
+      precoPorMembroEmCentavos: preco,
+      membrosAtivos: membros,
+      membrosCobrados: c && c.estado === 'autorizada' ? (c.membrosCobrados ?? 0) : 0,
+    };
+  }
+
+  private async equipeAtual(
+    workspace: string,
+  ): Promise<{ preco: number; membros: number }> {
+    if (!this.regras || !this.contarMembros) return { preco: 0, membros: 0 };
+    try {
+      const [regras, membros] = await Promise.all([
+        this.regras.ler(),
+        this.contarMembros(workspace),
+      ]);
+      return { preco: regras.precoPorMembroEmCentavos, membros };
+    } catch (erro) {
+      this.logger.warn('equipe não lida para a cobrança: segue sem estagiários', {
+        causa: erro instanceof Error ? erro.name : 'erro',
+      });
+      return { preco: 0, membros: 0 };
+    }
+  }
+
+  /**
+   * A equipe mudou (estagiário entrou ou saiu): ajusta o valor das PRÓXIMAS cobranças da recorrência
+   * autorizada (v0.77.0). Sem proporcional: nada é cobrado nem devolvido agora. O valor do PLANO que já
+   * está na recorrência não muda aqui (preço novo de plano não pega quem já assina): só a parte da equipe
+   * é refeita, com o preço por estagiário de agora.
+   *
+   * NUNCA lança: a equipe não pode depender do gateway. Falha vai à trilha (sem dado pessoal) e a
+   * reconciliação tenta de novo, porque `membrosCobrados` continua diferente dos ativos.
+   */
+  async ajustarValorDaEquipe(
+    workspace: string,
+  ): Promise<'ajustado' | 'igual' | 'sem_recorrencia' | 'falhou'> {
+    let c: CobrancaRecorrente | undefined;
+    try {
+      c = await this.repo.maisRecenteDoWorkspace(workspace);
+      if (!c || c.estado !== 'autorizada' || !c.gatewayId) return 'sem_recorrencia';
+      const meses = MESES_POR_CICLO[c.ciclo];
+      const { preco, membros } = await this.equipeAtual(workspace);
+      const base =
+        c.valorEmCentavos -
+        (c.membrosCobrados ?? 0) * (c.precoPorMembroCobradoEmCentavos ?? 0) * meses;
+      const novo = base + membros * preco * meses;
+      const agora = this.agora();
+      if (novo === c.valorEmCentavos) {
+        if (
+          (c.membrosCobrados ?? 0) !== membros ||
+          (c.precoPorMembroCobradoEmCentavos ?? 0) !== preco
+        ) {
+          await this.repo.atualizar({
+            ...c,
+            membrosCobrados: membros,
+            precoPorMembroCobradoEmCentavos: preco,
+            atualizadaEm: agora,
+          });
+        }
+        return 'igual';
+      }
+      if (base <= 0 || novo <= 0) {
+        // Linha incoerente (não deveria existir): não se manda ao gateway um valor que ninguém calculou bem.
+        this.logger.warn(
+          'valor da equipe não ajustado: recorrência sem valor de plano coerente',
+          {
+            gateway: this.gateway.nome,
+          },
+        );
+        return 'falhou';
+      }
+      await this.gateway.alterarValorDaAssinatura(c.gatewayId, novo);
+      await this.repo.atualizar({
+        ...c,
+        valorEmCentavos: novo,
+        membrosCobrados: membros,
+        precoPorMembroCobradoEmCentavos: preco,
+        atualizadaEm: this.agora(),
+      });
+      await this.evento(
+        'valor_da_equipe_ajustado',
+        { workspace, referencia: c.referencia },
+        `${membros} estagiário(s), ${brl(c.valorEmCentavos)} → ${brl(novo)}`,
+      );
+      this.logger.info('valor da recorrência ajustado pela equipe', {
+        gateway: this.gateway.nome,
+        membros,
+      });
+      return 'ajustado';
+    } catch (erro) {
+      await this.registrarFalhaDoGateway('alterarValorDaAssinatura', erro, {
+        workspace,
+        ...(c ? { referencia: c.referencia } : {}),
+      }).catch(() => undefined);
+      this.logger.warn('valor da equipe não ajustado: a reconciliação tenta de novo', {
+        gateway: this.gateway.nome,
+        causa: erro instanceof Error ? erro.name : 'erro',
+      });
+      return 'falhou';
+    }
   }
 
   /** A cobrança mais recente do workspace, para o /admin (que mostra mais que a conta). */
@@ -278,7 +429,12 @@ export class ServicoPagamentos {
     // Plano pago e vigente (liberação manual, Pix) do MESMO plano não abre checkout. O teste de 14 dias
     // não é assinatura ativa; carência e vencida também podem assinar (é a renovação).
     const vigente = await this.assinaturas.resumo(opcoes.workspace);
-    if (vigente && vigente.status === 'ativa' && !vigente.ehTeste && vigente.plano === plano.codigo) {
+    if (
+      vigente &&
+      vigente.status === 'ativa' &&
+      !vigente.ehTeste &&
+      vigente.plano === plano.codigo
+    ) {
       throw this.recusa('plano_ja_vigente');
     }
 
@@ -287,8 +443,10 @@ export class ServicoPagamentos {
 
     const emailDoPagador = this.emailParaPagar(opcoes.emailDoPagador, conta.email);
 
-    const valor = valorDoCicloEmCentavos(plano);
+    const equipe = await this.equipeAtual(opcoes.workspace);
+    const valor = valorComEquipeEmCentavos(plano, equipe.membros, equipe.preco);
     if (valor === null) throw this.recusa('plano_sem_preco');
+    const cobraEquipe = equipe.preco > 0 && equipe.membros > 0;
     const ciclo = cicloDoPlano(plano);
     const referencia = this.gerarReferencia();
     const agora = this.agora();
@@ -313,6 +471,12 @@ export class ServicoPagamentos {
       valorEmCentavos: valor,
       gateway: this.gateway.nome,
       estado: 'pendente',
+      ...(cobraEquipe
+        ? {
+            membrosCobrados: equipe.membros,
+            precoPorMembroCobradoEmCentavos: equipe.preco,
+          }
+        : {}),
       criadaEm: agora,
       atualizadaEm: agora,
     });
@@ -320,7 +484,9 @@ export class ServicoPagamentos {
     try {
       const criada = await this.gateway.criarAssinatura({
         referencia,
-        motivo: `Processo Vivo — plano ${plano.nome}`,
+        motivo: cobraEquipe
+          ? `Processo Vivo — plano ${plano.nome} + ${equipe.membros} ${equipe.membros === 1 ? 'estagiário' : 'estagiários'}`
+          : `Processo Vivo — plano ${plano.nome}`,
         emailDoPagador,
         valorEmCentavos: valor,
         ciclo,
@@ -337,18 +503,33 @@ export class ServicoPagamentos {
           atualizadaEm: this.agora(),
         });
       }
-      await this.evento('checkout_criado', { workspace: opcoes.workspace, referencia }, `plano ${plano.codigo}, ${brl(valor)}`);
-      this.logger.info('checkout de assinatura criado', { plano: plano.codigo, gateway: this.gateway.nome });
+      await this.evento(
+        'checkout_criado',
+        { workspace: opcoes.workspace, referencia },
+        `plano ${plano.codigo}${cobraEquipe ? ` + ${equipe.membros} estagiário(s)` : ''}, ${brl(valor)}`,
+      );
+      this.logger.info('checkout de assinatura criado', {
+        plano: plano.codigo,
+        gateway: this.gateway.nome,
+      });
       return { urlDeCheckout: criada.urlDeCheckout };
     } catch (erro) {
       // A criação não aconteceu (ou não se sabe): a linha vira "cancelada" para não ficar pendente
       // para sempre. Se o gateway chegou a criar, um aviso futuro a localiza pela referência.
       const c = await this.repo.porReferencia(referencia);
       if (c) {
-        await this.repo.atualizar({ ...c, estado: 'cancelada', renovacaoCanceladaEm: this.agora(), atualizadaEm: this.agora() });
+        await this.repo.atualizar({
+          ...c,
+          estado: 'cancelada',
+          renovacaoCanceladaEm: this.agora(),
+          atualizadaEm: this.agora(),
+        });
       }
       await this.evento('checkout_falhou', { workspace: opcoes.workspace, referencia });
-      await this.registrarFalhaDoGateway('criarAssinatura', erro, { workspace: opcoes.workspace, referencia });
+      await this.registrarFalhaDoGateway('criarAssinatura', erro, {
+        workspace: opcoes.workspace,
+        referencia,
+      });
       throw erro;
     }
   }
@@ -366,7 +547,8 @@ export class ServicoPagamentos {
     try {
       return normalizarEmail(aparado);
     } catch (erro) {
-      if (erro instanceof EmailInvalidoError) throw this.recusa('email_do_pagador_invalido');
+      if (erro instanceof EmailInvalidoError)
+        throw this.recusa('email_do_pagador_invalido');
       throw erro;
     }
   }
@@ -393,26 +575,46 @@ export class ServicoPagamentos {
         }
       } catch (erro) {
         if (erro instanceof PagamentoRecusadoError) throw erro;
-        await this.registrarFalhaDoGateway('consultarAssinatura', erro, { workspace, referencia: antiga.referencia });
+        await this.registrarFalhaDoGateway('consultarAssinatura', erro, {
+          workspace,
+          referencia: antiga.referencia,
+        });
         // Sem saber o estado dela, não se cancela: fica para a reconciliação.
-        await this.evento('pendente_nao_substituida', { workspace, referencia: antiga.referencia });
+        await this.evento('pendente_nao_substituida', {
+          workspace,
+          referencia: antiga.referencia,
+        });
         continue;
       }
       try {
         await this.gateway.cancelarAssinatura(antiga.gatewayId);
       } catch (erro) {
-        await this.registrarFalhaDoGateway('cancelarAssinatura', erro, { workspace, referencia: antiga.referencia });
-        await this.evento('pendente_nao_substituida', { workspace, referencia: antiga.referencia });
+        await this.registrarFalhaDoGateway('cancelarAssinatura', erro, {
+          workspace,
+          referencia: antiga.referencia,
+        });
+        await this.evento('pendente_nao_substituida', {
+          workspace,
+          referencia: antiga.referencia,
+        });
         continue;
       }
       await this.encerrarLocalmente(antiga);
-      await this.evento('checkout_substituido', { workspace, referencia: antiga.referencia });
+      await this.evento('checkout_substituido', {
+        workspace,
+        referencia: antiga.referencia,
+      });
     }
   }
 
   private async encerrarLocalmente(c: CobrancaRecorrente): Promise<void> {
     const agora = this.agora();
-    await this.repo.atualizar({ ...c, estado: 'cancelada', renovacaoCanceladaEm: agora, atualizadaEm: agora });
+    await this.repo.atualizar({
+      ...c,
+      estado: 'cancelada',
+      renovacaoCanceladaEm: agora,
+      atualizadaEm: agora,
+    });
   }
 
   // --- a última falha do gateway (para o /admin) -------------------------------------------------
@@ -433,7 +635,9 @@ export class ServicoPagamentos {
     if (erro instanceof GatewayDePagamentoRecusouError) {
       status = erro.status;
       motivo = erro.motivoDoGateway;
-      codigo = codigoCurto(erro.diagnostico?.erro) ?? codigoCurto(erro.diagnostico?.causas[0]?.codigo);
+      codigo =
+        codigoCurto(erro.diagnostico?.erro) ??
+        codigoCurto(erro.diagnostico?.causas[0]?.codigo);
     } else if (erro instanceof GatewayDePagamentoIndisponivelError) {
       motivo = 'indisponivel';
     } else {
@@ -450,7 +654,8 @@ export class ServicoPagamentos {
   async ultimaFalhaDoGateway(): Promise<UltimaFalhaDoGateway | undefined> {
     const e = await this.repo.ultimoEventoDoTipo('gateway_falhou');
     if (!e?.detalhe) return undefined;
-    const campo = (nome: string): string | undefined => new RegExp(`${nome}=(\\S+)`).exec(e.detalhe ?? '')?.[1];
+    const campo = (nome: string): string | undefined =>
+      new RegExp(`${nome}=(\\S+)`).exec(e.detalhe ?? '')?.[1];
     const status = campo('status');
     const codigo = campo('codigo');
     return {
@@ -479,21 +684,36 @@ export class ServicoPagamentos {
       try {
         await this.gateway.cancelarAssinatura(c.gatewayId);
       } catch (erro) {
-        await this.registrarFalhaDoGateway('cancelarAssinatura', erro, { workspace, referencia: c.referencia });
+        await this.registrarFalhaDoGateway('cancelarAssinatura', erro, {
+          workspace,
+          referencia: c.referencia,
+        });
         throw erro;
       }
     }
     const agora = this.agora();
-    await this.repo.atualizar({ ...c, estado: 'cancelada', renovacaoCanceladaEm: agora, atualizadaEm: agora });
-    await this.evento('renovacao_cancelada_pelo_usuario', { workspace, referencia: c.referencia });
-    this.logger.info('renovação automática cancelada pela conta', { gateway: this.gateway.nome });
+    await this.repo.atualizar({
+      ...c,
+      estado: 'cancelada',
+      renovacaoCanceladaEm: agora,
+      atualizadaEm: agora,
+    });
+    await this.evento('renovacao_cancelada_pelo_usuario', {
+      workspace,
+      referencia: c.referencia,
+    });
+    this.logger.info('renovação automática cancelada pela conta', {
+      gateway: this.gateway.nome,
+    });
     return this.visaoDe(workspace);
   }
 
   // --- avisos do gateway -------------------------------------------------------------------------
 
   /** Confere a assinatura do aviso (sem rede). @throws {AssinaturaDeWebhookInvalidaError} */
-  validarAviso(entrada: Parameters<GatewayDePagamento['validarWebhook']>[0]): EventoDeWebhook {
+  validarAviso(
+    entrada: Parameters<GatewayDePagamento['validarWebhook']>[0],
+  ): EventoDeWebhook {
     return this.gateway.validarWebhook(entrada);
   }
 
@@ -505,9 +725,15 @@ export class ServicoPagamentos {
     if (evento.topico === 'assinatura') {
       await this.sincronizarAssinatura(evento.recursoId);
     } else if (evento.topico === 'cobranca') {
-      await this.aplicarPagamento(await this.gateway.consultarCobranca(evento.recursoId), 'cobranca');
+      await this.aplicarPagamento(
+        await this.gateway.consultarCobranca(evento.recursoId),
+        'cobranca',
+      );
     } else if (evento.topico === 'pagamento') {
-      await this.aplicarPagamento(await this.gateway.consultarPagamento(evento.recursoId), 'pagamento');
+      await this.aplicarPagamento(
+        await this.gateway.consultarPagamento(evento.recursoId),
+        'pagamento',
+      );
     } else {
       this.logger.debug('aviso de pagamento de outro tópico ignorado');
     }
@@ -517,7 +743,9 @@ export class ServicoPagamentos {
    * Consulta cada recorrência aberta e corrige o que divergir — para o caso de um aviso perdido. Uma
    * falha numa conta não interrompe as outras. Sem agendador: é comando (CLI) e botão (/admin).
    */
-  async reconciliar(opcoes: { readonly workspace?: string } = {}): Promise<ResultadoDaReconciliacao> {
+  async reconciliar(
+    opcoes: { readonly workspace?: string } = {},
+  ): Promise<ResultadoDaReconciliacao> {
     const abertas = (await this.repo.abertas()).filter(
       (c) => opcoes.workspace === undefined || c.workspace === opcoes.workspace,
     );
@@ -528,20 +756,40 @@ export class ServicoPagamentos {
       if (!c.gatewayId) continue;
       try {
         if (await this.sincronizarAssinatura(c.gatewayId)) corrigidas++;
+        // Ajuste de equipe que falhou antes (v0.77.0): só quando a equipe da cobrança difere da de agora.
+        // Preço novo no /admin com a mesma equipe NÃO muda o valor de quem já assina.
+        const atual = await this.repo.porGatewayId(c.gatewayId);
+        if (atual?.estado === 'autorizada') {
+          const { membros } = await this.equipeAtual(c.workspace);
+          if (membros !== (atual.membrosCobrados ?? 0)) {
+            if ((await this.ajustarValorDaEquipe(c.workspace)) === 'ajustado')
+              corrigidas++;
+          }
+        }
         for (const p of await this.gateway.listarCobrancasDaAssinatura(c.gatewayId)) {
-          const efeito = await this.aplicarPagamento({ ...p, assinaturaId: c.gatewayId }, 'cobranca');
+          const efeito = await this.aplicarPagamento(
+            { ...p, assinaturaId: c.gatewayId },
+            'cobranca',
+          );
           if (efeito === 'renovou' || efeito === 'registrou') pagamentosNovos++;
         }
       } catch (erro) {
         falhas++;
-        await this.registrarFalhaDoGateway('reconciliar', erro, { workspace: c.workspace, referencia: c.referencia });
+        await this.registrarFalhaDoGateway('reconciliar', erro, {
+          workspace: c.workspace,
+          referencia: c.referencia,
+        });
         this.logger.warn('reconciliação de uma assinatura falhou', {
           gateway: this.gateway.nome,
           causa: erro instanceof Error ? erro.name : 'erro',
         });
       }
     }
-    await this.evento('reconciliacao', {}, `${abertas.length} verificadas, ${corrigidas} corrigidas, ${pagamentosNovos} pagamentos novos, ${falhas} falhas`);
+    await this.evento(
+      'reconciliacao',
+      {},
+      `${abertas.length} verificadas, ${corrigidas} corrigidas, ${pagamentosNovos} pagamentos novos, ${falhas} falhas`,
+    );
     return { verificadas: abertas.length, corrigidas, pagamentosNovos, falhas };
   }
 
@@ -556,7 +804,9 @@ export class ServicoPagamentos {
       if (c && !c.gatewayId) c = { ...c, gatewayId };
     }
     if (!c) {
-      this.logger.info('aviso de assinatura que não é nossa: ignorado', { gateway: this.gateway.nome });
+      this.logger.info('aviso de assinatura que não é nossa: ignorado', {
+        gateway: this.gateway.nome,
+      });
       return false;
     }
     const mudou =
@@ -576,7 +826,10 @@ export class ServicoPagamentos {
       ...(encerrou && !c.renovacaoCanceladaEm ? { renovacaoCanceladaEm: agora } : {}),
       atualizadaEm: agora,
     });
-    await this.evento(`assinatura_${remota.estado}`, { workspace: c.workspace, referencia: c.referencia });
+    await this.evento(`assinatura_${remota.estado}`, {
+      workspace: c.workspace,
+      referencia: c.referencia,
+    });
 
     // Foi o GATEWAY que encerrou (cartão recusado 3 vezes, pausa, cancelamento pelo painel dele):
     // a conta precisa saber, porque a partir daqui nada renova sozinho. O acesso segue até a vigência.
@@ -592,7 +845,9 @@ export class ServicoPagamentos {
   ): Promise<EfeitoDoPagamento> {
     const c = await this.localizar(p);
     if (!c) {
-      this.logger.info('pagamento de assinatura que não é nossa: ignorado', { gateway: this.gateway.nome });
+      this.logger.info('pagamento de assinatura que não é nossa: ignorado', {
+        gateway: this.gateway.nome,
+      });
       return 'ignorado';
     }
     const agora = this.agora();
@@ -648,7 +903,12 @@ export class ServicoPagamentos {
         registradoEm: agora,
       });
       if (!novo) return 'repetido';
-      await this.repo.atualizar({ ...c, ultimoPagamento: 'recusado', ultimoPagamentoEm: p.ocorridoEm ?? agora, atualizadaEm: agora });
+      await this.repo.atualizar({
+        ...c,
+        ultimoPagamento: 'recusado',
+        ultimoPagamentoEm: p.ocorridoEm ?? agora,
+        atualizadaEm: agora,
+      });
       await this.evento('pagamento_recusado', base, brl(p.valorEmCentavos));
       await this.avisarFalhaDePagamento(c.workspace);
       return 'registrou';
@@ -672,7 +932,12 @@ export class ServicoPagamentos {
           registradoEm: agora,
         });
       }
-      await this.repo.atualizar({ ...c, ultimoPagamento: p.resultado, ultimoPagamentoEm: p.ocorridoEm ?? agora, atualizadaEm: agora });
+      await this.repo.atualizar({
+        ...c,
+        ultimoPagamento: p.resultado,
+        ultimoPagamentoEm: p.ocorridoEm ?? agora,
+        atualizadaEm: agora,
+      });
       await this.evento(`pagamento_${p.resultado}`, base, brl(p.valorEmCentavos));
       // NÃO revoga: a decisão é do operador, no /admin.
       await this.avisarOperador(c, p.resultado, p.valorEmCentavos);
@@ -682,7 +947,9 @@ export class ServicoPagamentos {
     return 'ignorado'; // pendente: nada a fazer até virar outra coisa
   }
 
-  private async localizar(p: PagamentoNoGateway): Promise<CobrancaRecorrente | undefined> {
+  private async localizar(
+    p: PagamentoNoGateway,
+  ): Promise<CobrancaRecorrente | undefined> {
     if (p.assinaturaId) {
       const c = await this.repo.porGatewayId(p.assinaturaId);
       if (c) return c;
@@ -704,6 +971,7 @@ export class ServicoPagamentos {
         ? { resultado: c.ultimoPagamento, em: c.ultimoPagamentoEm?.toISOString() ?? null }
         : null,
       renovacaoCanceladaEm: c.renovacaoCanceladaEm?.toISOString() ?? null,
+      membrosCobrados: c.membrosCobrados ?? 0,
     };
   }
 

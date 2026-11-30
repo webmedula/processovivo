@@ -1,6 +1,7 @@
 import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import type { ServicoEquipe } from '../../../application/services/ServicoEquipe.js';
+import type { ServicoPagamentos } from '../../../application/services/ServicoPagamentos.js';
 import { NumeroCNJ } from '../../../domain/entities/NumeroCNJ.js';
 import type { Usuario } from '../../../domain/entities/Usuario.js';
 import { AREAS_DO_MEMBRO } from '../../../domain/entities/Equipe.js';
@@ -44,7 +45,11 @@ function formatado(digitos: string): string {
  */
 export function rotasDaEquipe(
   equipe: ServicoEquipe | undefined,
-  opcoes: { readonly cookieSeguro: boolean },
+  opcoes: {
+    readonly cookieSeguro: boolean;
+    /** v0.77.0: o preço por estagiário, para o cartão dizer quanto cada um acrescenta. */
+    readonly pagamentos?: ServicoPagamentos | undefined;
+  },
 ): FastifyPluginAsync {
   return async (servidor) => {
     function exigir(): ServicoEquipe {
@@ -71,8 +76,18 @@ export function rotasDaEquipe(
     servidor.get('/v1/equipe', async (req) => {
       if (!equipe?.habilitada || !req.usuario || req.membro) return { disponivel: false };
       const r = await equipe.resumo(req.usuario);
+      // Com a cobrança desligada não há preço a mostrar: `null`, e a tela não fala de valor.
+      const cobranca = opcoes.pagamentos
+        ? await opcoes.pagamentos.equipeNaCobranca(req.usuario.workspace)
+        : null;
       return {
         disponivel: true,
+        cobranca: cobranca
+          ? {
+              precoPorMembroEmCentavos: cobranca.precoPorMembroEmCentavos,
+              membrosCobrados: cobranca.membrosCobrados,
+            }
+          : null,
         limiteDeMembros: r.limiteDeMembros,
         areasDisponiveis: AREAS_DO_MEMBRO,
         membros: r.membros.map((m) => ({

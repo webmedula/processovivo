@@ -22,6 +22,10 @@ export interface CobrancaRecorrente {
   readonly ultimoPagamento?: ResultadoDoPagamento;
   /** Quando a renovação automática terminou (por nós ou pelo gateway). O plano segue até a vigência. */
   readonly renovacaoCanceladaEm?: Date;
+  /** Estagiários dentro do valor (v0.77.0). Ausente = 0: a equipe não estava na cobrança. */
+  readonly membrosCobrados?: number;
+  /** O preço por estagiário (mensal) que entrou no valor. Ausente = 0. */
+  readonly precoPorMembroCobradoEmCentavos?: number;
   readonly criadaEm: Date;
   readonly atualizadaEm: Date;
 }

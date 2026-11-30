@@ -9,6 +9,18 @@ na raiz do projeto, ou o campo `versao` na resposta de `GET /health`.
 
 ---
 
+## [0.77.0] — 2026-11-30
+
+**Estagiário cobrado à parte: R$ 50,00 por mês por estagiário ativo, preço editável no /admin.** Decisão do dono (29/11/2026). Migração só aditiva, sem dependência nova e sem variável de ambiente nova; só tem efeito com a cobrança recorrente ligada (`PROCESSOVIVO_PAGAMENTO_HABILITADO`) e a equipe ligada.
+
+- **Preço no /admin:** a aba Planos, no cartão "Teste, carência e equipe", ganhou "Preço por estagiário (R$ por mês)". Padrão R$ 50,00; 0,00 = a equipe não é cobrada; de R$ 0,00 a R$ 1.000,00. Como as outras regras, **não é retroativo**: vale para o próximo checkout e para quando a equipe de um escritório mudar.
+- **Checkout:** o valor da assinatura passa a ser o plano + cada estagiário ATIVO × o preço (× os meses do ciclo). A confirmação mostra o plano, os estagiários e o total; o servidor recalcula e é ele que cobra.
+- **A equipe muda depois de assinar (decisão do dono: ajustar a próxima cobrança):** estagiário que aceita o convite sobe o valor da recorrência no Mercado Pago, e o que tem o acesso encerrado o desce, **a partir da próxima cobrança, sem proporcional** (nada é cobrado nem devolvido na hora). Só a parte da equipe é refeita: preço novo do PLANO não pega quem já assina. Convite pendente não conta.
+- **O gateway nunca trava a equipe:** se o Mercado Pago não aceitar a mudança, o estagiário entra (ou sai) do mesmo jeito, a falha vai à trilha do /admin ("última falha do gateway") e a reconciliação acerta o valor depois (ela só mexe quando a equipe cobrada difere da equipe de agora).
+- **Sem recorrência no cartão** (teste grátis, liberação manual por Pix, conta de chave de API) nada é cobrado automaticamente: a equipe funciona e o gateway não é chamado.
+- **Telas:** o cartão Equipe diz quanto cada estagiário acrescenta; "Assinatura online" mostra o valor de cada cobrança com o número de estagiários. `GET /v1/assinatura` (`pagamento.equipe`, `recorrencia.membrosCobrados`) e `GET /v1/equipe` (`cobranca`) ganharam campos (aditivo).
+- **Dados:** colunas novas `regras_assinatura.preco_por_membro_centavos` (padrão 5000) e `cobrancas_recorrentes.membros_cobrados` / `preco_por_membro_cobrado_centavos` (padrão 0 = a equipe não estava no valor). A porta de pagamento ganhou `alterarValorDaAssinatura` (`PUT /preapproval/{id}` com `auto_recurring.transaction_amount`, marcado CONFIRMAR para o primeiro teste com credencial de verdade).
+
 ## [0.76.0] — 2026-11-30
 
 **Equipe do escritório: o advogado escolhe, pessoa por pessoa, o que cada uma pode usar além dos processos.** Pedido do dono (30/11/2026): em vez de calendário, custos e cobrança ficarem fixos só com o advogado, cada membro pode ganhar essas áreas. Migração só aditiva, sem dependência nova e sem variável de ambiente nova; vale só com a equipe ligada (`PROCESSOVIVO_EQUIPE_HABILITADA`).

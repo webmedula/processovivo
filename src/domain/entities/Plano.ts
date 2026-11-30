@@ -62,7 +62,12 @@ export interface DescricaoDoRecurso {
 }
 
 export const RECURSOS: readonly DescricaoDoRecurso[] = Object.freeze([
-  { recurso: 'consulta', nome: 'Consulta', frase: 'a consulta de processos', implementado: true },
+  {
+    recurso: 'consulta',
+    nome: 'Consulta',
+    frase: 'a consulta de processos',
+    implementado: true,
+  },
   {
     recurso: 'acompanhamento',
     nome: 'Acompanhamento',
@@ -81,7 +86,12 @@ export const RECURSOS: readonly DescricaoDoRecurso[] = Object.freeze([
     frase: 'o calendário',
     implementado: true,
   },
-  { recurso: 'pecas', nome: 'Peças do processo', frase: 'as peças do processo', implementado: true },
+  {
+    recurso: 'pecas',
+    nome: 'Peças do processo',
+    frase: 'as peças do processo',
+    implementado: true,
+  },
   {
     recurso: 'analiseIa',
     nome: 'Análise com IA',
@@ -192,6 +202,26 @@ export function valorDoCicloEmCentavos(
 }
 
 /**
+ * O valor do ciclo COM a equipe (v0.77.0): o plano + cada estagiário ativo × o preço por estagiário ×
+ * os meses do ciclo. Centavos inteiros, sem proporcional. Plano sem preço continua `null` (não se
+ * contrata), qualquer que seja a equipe.
+ */
+export function valorComEquipeEmCentavos(
+  plano: Pick<Plano, 'ciclo' | 'precoMensalCentavos'>,
+  membros: number,
+  precoPorMembroEmCentavos: number,
+): number | null {
+  const base = valorDoCicloEmCentavos(plano);
+  if (base === null) return null;
+  const n = Number.isInteger(membros) && membros > 0 ? membros : 0;
+  const preco =
+    Number.isInteger(precoPorMembroEmCentavos) && precoPorMembroEmCentavos > 0
+      ? precoPorMembroEmCentavos
+      : 0;
+  return base + n * preco * MESES_POR_CICLO[cicloDoPlano(plano)];
+}
+
+/**
  * O que todo plano tem. O calendário entrou aqui na v0.32.0 por decisão do
  * dono ("recurso do Acompanhamento, ou seja, de todos os planos") — e, como a
  * semente só vale para banco vazio, `banco.ts` acrescenta-o UMA vez aos planos
@@ -282,7 +312,8 @@ export function validarPlano(plano: Plano): void {
     throw new PlanoInvalidoError('O plano precisa incluir pelo menos um recurso.');
   }
   for (const r of plano.recursos) {
-    if (!ehRecurso(r)) throw new PlanoInvalidoError(`Recurso desconhecido: "${String(r)}".`);
+    if (!ehRecurso(r))
+      throw new PlanoInvalidoError(`Recurso desconhecido: "${String(r)}".`);
   }
   if (new Set(plano.recursos).size !== plano.recursos.length) {
     throw new PlanoInvalidoError('Há recurso repetido no plano.');
@@ -293,7 +324,9 @@ export function validarPlano(plano: Plano): void {
       plano.precoMensalCentavos < 0 ||
       plano.precoMensalCentavos > PRECO_MAXIMO_CENTAVOS)
   ) {
-    throw new PlanoInvalidoError('O preço precisa ser um valor entre R$ 0,00 e R$ 100.000,00.');
+    throw new PlanoInvalidoError(
+      'O preço precisa ser um valor entre R$ 0,00 e R$ 100.000,00.',
+    );
   }
   if (plano.ciclo !== undefined && !ehCiclo(plano.ciclo)) {
     throw new PlanoInvalidoError('O ciclo precisa ser mensal, trimestral ou anual.');
@@ -330,7 +363,9 @@ export function planoInclui(plano: Plano, recurso: RecursoDoPlano): boolean {
 
 /** Pela ordem configurada; o código desempata para a lista nunca "pular". */
 export function ordenarPlanos(planos: readonly Plano[]): Plano[] {
-  return [...planos].sort((a, b) => a.ordem - b.ordem || a.codigo.localeCompare(b.codigo));
+  return [...planos].sort(
+    (a, b) => a.ordem - b.ordem || a.codigo.localeCompare(b.codigo),
+  );
 }
 
 /** Planos que podem ser contratados hoje. É o que a tela de preços deve listar. */

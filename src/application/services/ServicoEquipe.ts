@@ -73,6 +73,7 @@ export class ServicoEquipe {
   private readonly log: Logger;
   private readonly agora: () => Date;
   private readonly urlBase: string;
+  private aoMudarAEquipe: ((workspace: string) => Promise<unknown>) | undefined;
 
   constructor(private readonly opcoes: OpcoesServicoEquipe) {
     this.repo = opcoes.repositorio;
@@ -83,6 +84,26 @@ export class ServicoEquipe {
 
   get habilitada(): boolean {
     return this.opcoes.habilitada;
+  }
+
+  /**
+   * Liga a cobrança da equipe (v0.77.0), no composition root: quando um estagiário entra ou sai, o valor
+   * das próximas cobranças do escritório é refeito. Ligação tardia porque a cobrança nasce depois.
+   */
+  ligarCobranca(aoMudar: (workspace: string) => Promise<unknown>): void {
+    this.aoMudarAEquipe = aoMudar;
+  }
+
+  /** Nunca derruba o aceite nem o encerramento: a cobrança tem a própria trilha e a reconciliação. */
+  private async avisarCobranca(workspace: string): Promise<void> {
+    if (!this.aoMudarAEquipe) return;
+    try {
+      await this.aoMudarAEquipe(workspace);
+    } catch (erro) {
+      this.log.warn('cobrança da equipe não ajustada', {
+        causa: erro instanceof Error ? erro.name : 'erro',
+      });
+    }
   }
 
   /**
@@ -249,6 +270,7 @@ export class ServicoEquipe {
     });
     await this.repo.adicionarMembro(sessao.usuario.id, achado.workspace, agora);
     this.log.info('estagiário entrou na equipe', {});
+    await this.avisarCobranca(achado.workspace);
     return sessao;
   }
 
@@ -258,6 +280,7 @@ export class ServicoEquipe {
     if (!ok) throw recusaDoMembro();
     // As sessões abertas caem na hora: encerrar o acesso não pode esperar a sessão vencer.
     await this.opcoes.contas.encerrarSessoesDe(usuarioId);
+    await this.avisarCobranca(titular.workspace);
   }
 
   async processosDe(titular: Usuario, usuarioId: string): Promise<string[]> {

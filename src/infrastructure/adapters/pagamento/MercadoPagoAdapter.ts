@@ -172,53 +172,89 @@ export class MercadoPagoAdapter implements GatewayDePagamento {
   }
 
   async consultarAssinatura(id: string): Promise<AssinaturaNoGateway> {
-    const r = await this.chamar('GET', `${CAMINHOS.assinaturas}/${encodeURIComponent(id)}`, {
-      operacao: 'consultarAssinatura',
-    });
+    const r = await this.chamar(
+      'GET',
+      `${CAMINHOS.assinaturas}/${encodeURIComponent(id)}`,
+      {
+        operacao: 'consultarAssinatura',
+      },
+    );
     const lido = esquemaDaAssinatura.safeParse(this.json(r));
     if (!lido.success) {
-      throw new GatewayDePagamentoRecusouError(this.nome, r.status, 'assinatura fora do contrato');
+      throw new GatewayDePagamentoRecusouError(
+        this.nome,
+        r.status,
+        'assinatura fora do contrato',
+      );
     }
     const estado = ESTADO_DA_ASSINATURA[lido.data.status];
     if (!estado) {
-      throw new GatewayDePagamentoRecusouError(this.nome, r.status, 'status de assinatura desconhecido');
+      throw new GatewayDePagamentoRecusouError(
+        this.nome,
+        r.status,
+        'status de assinatura desconhecido',
+      );
     }
     const proxima = data(lido.data.next_payment_date);
     const valor = lido.data.auto_recurring?.transaction_amount;
     return {
       id: lido.data.id,
       estado,
-      ...(lido.data.external_reference ? { referencia: lido.data.external_reference } : {}),
+      ...(lido.data.external_reference
+        ? { referencia: lido.data.external_reference }
+        : {}),
       ...(proxima ? { proximaCobranca: proxima } : {}),
-      ...(valor !== null && valor !== undefined ? { valorEmCentavos: centavos(valor) } : {}),
+      ...(valor !== null && valor !== undefined
+        ? { valorEmCentavos: centavos(valor) }
+        : {}),
     };
   }
 
   async consultarCobranca(id: string): Promise<PagamentoNoGateway> {
-    const r = await this.chamar('GET', `${CAMINHOS.cobrancas}/${encodeURIComponent(id)}`, {
-      operacao: 'consultarCobranca',
-    });
+    const r = await this.chamar(
+      'GET',
+      `${CAMINHOS.cobrancas}/${encodeURIComponent(id)}`,
+      {
+        operacao: 'consultarCobranca',
+      },
+    );
     const lido = esquemaDaCobranca.safeParse(this.json(r));
     if (!lido.success) {
-      throw new GatewayDePagamentoRecusouError(this.nome, r.status, 'cobrança fora do contrato');
+      throw new GatewayDePagamentoRecusouError(
+        this.nome,
+        r.status,
+        'cobrança fora do contrato',
+      );
     }
     return this.daCobranca(lido.data);
   }
 
   async consultarPagamento(id: string): Promise<PagamentoNoGateway> {
-    const r = await this.chamar('GET', `${CAMINHOS.pagamentos}/${encodeURIComponent(id)}`, {
-      operacao: 'consultarPagamento',
-    });
+    const r = await this.chamar(
+      'GET',
+      `${CAMINHOS.pagamentos}/${encodeURIComponent(id)}`,
+      {
+        operacao: 'consultarPagamento',
+      },
+    );
     const lido = esquemaDoPagamento.safeParse(this.json(r));
     if (!lido.success) {
-      throw new GatewayDePagamentoRecusouError(this.nome, r.status, 'pagamento fora do contrato');
+      throw new GatewayDePagamentoRecusouError(
+        this.nome,
+        r.status,
+        'pagamento fora do contrato',
+      );
     }
     const p = lido.data;
     // Estorno parcial chega como `approved` com valor devolvido: para o sistema, é estorno.
     const devolvido = (p.transaction_amount_refunded ?? 0) > 0;
     const resultado = devolvido ? 'estornado' : RESULTADO_DO_PAGAMENTO[p.status];
     if (!resultado) {
-      throw new GatewayDePagamentoRecusouError(this.nome, r.status, 'status de pagamento desconhecido');
+      throw new GatewayDePagamentoRecusouError(
+        this.nome,
+        r.status,
+        'status de pagamento desconhecido',
+      );
     }
     const meio: MeioDeCobranca | undefined = p.payment_type_id
       ? MEIO_DO_PAGAMENTO[p.payment_type_id]
@@ -246,15 +282,34 @@ export class MercadoPagoAdapter implements GatewayDePagamento {
     );
     const lido = esquemaDaBuscaDeCobrancas.safeParse(this.json(r));
     if (!lido.success) {
-      throw new GatewayDePagamentoRecusouError(this.nome, r.status, 'busca fora do contrato');
+      throw new GatewayDePagamentoRecusouError(
+        this.nome,
+        r.status,
+        'busca fora do contrato',
+      );
     }
-    return lido.data.results.map((c) => this.daCobranca({ ...c, preapproval_id: assinaturaId }));
+    return lido.data.results.map((c) =>
+      this.daCobranca({ ...c, preapproval_id: assinaturaId }),
+    );
   }
 
   async cancelarAssinatura(id: string): Promise<void> {
     await this.chamar('PUT', `${CAMINHOS.assinaturas}/${encodeURIComponent(id)}`, {
       operacao: 'cancelarAssinatura',
       corpo: JSON.stringify({ status: STATUS_PARA_CANCELAR }),
+      repetirLeitura: false,
+    });
+  }
+
+  async alterarValorDaAssinatura(id: string, valorEmCentavos: number): Promise<void> {
+    await this.chamar('PUT', `${CAMINHOS.assinaturas}/${encodeURIComponent(id)}`, {
+      operacao: 'alterarValorDaAssinatura',
+      corpo: JSON.stringify({
+        auto_recurring: {
+          transaction_amount: Number((valorEmCentavos / 100).toFixed(2)),
+          currency_id: MOEDA,
+        },
+      }),
       repetirLeitura: false,
     });
   }
@@ -283,9 +338,12 @@ export class MercadoPagoAdapter implements GatewayDePagamento {
    */
   private daCobranca(c: z.infer<typeof esquemaDaCobranca>): PagamentoNoGateway {
     const pagamento = c.payment;
-    const resultado = pagamento?.status ? RESULTADO_DO_PAGAMENTO[pagamento.status] : undefined;
+    const resultado = pagamento?.status
+      ? RESULTADO_DO_PAGAMENTO[pagamento.status]
+      : undefined;
     const desfecho = resultado ?? 'pendente';
-    const comPagamento = pagamento && (desfecho === 'aprovado' || desfecho === 'estornado');
+    const comPagamento =
+      pagamento && (desfecho === 'aprovado' || desfecho === 'estornado');
     const quando = data(c.last_modified) ?? data(c.date_created);
     return {
       id: comPagamento ? `pg:${pagamento.id}` : `cob:${c.id}`,
@@ -302,7 +360,11 @@ export class MercadoPagoAdapter implements GatewayDePagamento {
     try {
       return JSON.parse(r.corpo);
     } catch {
-      throw new GatewayDePagamentoRecusouError(this.nome, r.status, 'resposta que não é JSON');
+      throw new GatewayDePagamentoRecusouError(
+        this.nome,
+        r.status,
+        'resposta que não é JSON',
+      );
     }
   }
 
@@ -367,7 +429,9 @@ export class MercadoPagoAdapter implements GatewayDePagamento {
           throw new GatewayDePagamentoRecusouError(
             this.nome,
             r.status,
-            r.status === 401 || r.status === 403 ? 'credencial recusada' : `HTTP ${r.status}`,
+            r.status === 401 || r.status === 403
+              ? 'credencial recusada'
+              : `HTTP ${r.status}`,
             { motivoDoGateway: recusa.motivo, diagnostico: recusa.diagnostico },
           );
         } else {

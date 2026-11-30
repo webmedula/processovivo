@@ -111,13 +111,20 @@ describe('RepositorioRegrasDeAssinaturaSqlite', () => {
       diasDeTeste: 7,
       planoDoTeste: 'acompanhamento',
       diasDeCarencia: 3,
+      precoPorMembroEmCentavos: 5000,
     });
-    await repo.salvar({ diasDeTeste: 10, planoDoTeste: 'pecas', diasDeCarencia: 5 });
+    await repo.salvar({
+      diasDeTeste: 10,
+      planoDoTeste: 'pecas',
+      diasDeCarencia: 5,
+      precoPorMembroEmCentavos: 7500,
+    });
 
     expect(await repo.ler()).toEqual({
       diasDeTeste: 10,
       planoDoTeste: 'pecas',
       diasDeCarencia: 5,
+      precoPorMembroEmCentavos: 7500,
     });
     const { total } = db
       .prepare('SELECT COUNT(*) AS total FROM regras_assinatura')

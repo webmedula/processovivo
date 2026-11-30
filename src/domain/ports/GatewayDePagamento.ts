@@ -44,7 +44,9 @@ export interface GatewayDePagamento {
   consultarPagamento(id: string): Promise<PagamentoNoGateway>;
 
   /** As cobranças já geradas por uma assinatura — para a reconciliação, quando um aviso se perdeu. */
-  listarCobrancasDaAssinatura(assinaturaId: string): Promise<readonly PagamentoNoGateway[]>;
+  listarCobrancasDaAssinatura(
+    assinaturaId: string,
+  ): Promise<readonly PagamentoNoGateway[]>;
 
   /** Encerra a RENOVAÇÃO. O que já foi pago continua valendo: quem decide isso é a vigência. */
   cancelarAssinatura(id: string): Promise<void>;
@@ -54,6 +56,12 @@ export interface GatewayDePagamento {
    * @throws {AssinaturaDeWebhookInvalidaError} ausente, malformada, adulterada ou velha demais.
    */
   validarWebhook(entrada: EntradaDeWebhook): EventoDeWebhook;
+
+  /**
+   * Muda o valor das PRÓXIMAS cobranças da recorrência (v0.77.0: o estagiário entrou ou saiu da equipe).
+   * Não cobra nada agora nem devolve nada do que já foi cobrado: sem proporcional. NUNCA repete sozinho.
+   */
+  alterarValorDaAssinatura(id: string, valorEmCentavos: number): Promise<void>;
 
   /**
    * PARTE 2 (Pix e boleto avulsos, por período): o gancho está na porta para o resto do sistema não

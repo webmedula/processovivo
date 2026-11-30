@@ -1642,6 +1642,22 @@ Sem variável nova. No cartão **Equipe**, cada pessoa tem as caixas **Calendár
 teste e recarregue a aba anônima. O item "Custos" aparece no menu, mas só com o processo atribuído a
 ele. Desmarque e recarregue: o item some.
 
+### Estagiário cobrado à parte (v0.77.0)
+
+Sem variável nova; só vale com a cobrança recorrente ligada. O preço fica no **/admin → Planos →
+"Teste, carência e equipe" → Preço por estagiário** (padrão R$ 50,00; 0,00 desliga a cobrança da equipe).
+Não é retroativo: vale para o próximo checkout e para quando a equipe de um escritório mudar.
+
+Roteiro de teste (ambiente `teste` do Mercado Pago):
+
+1. Numa conta de teste com assinatura ativa no cartão, convide um estagiário e aceite o convite numa aba
+   anônima.
+2. No /admin, em Assinaturas, a cobrança dessa conta deve mostrar o valor novo (plano + R$ 50,00), e o
+   painel do Mercado Pago deve mostrar o mesmo valor na assinatura. **Se o Mercado Pago recusar**, aparece
+   em "última falha do gateway" com a operação `alterarValorDaAssinatura`: o estagiário entra mesmo
+   assim, e o botão **Reconciliar** tenta de novo. Anote o código para ajustarmos o pedido.
+3. Encerre o acesso do estagiário: o valor volta ao do plano.
+
 ### Desligar
 
 Volte `PROCESSOVIVO_EQUIPE_HABILITADA=false` e faça o deploy: o cartão some e os convites param.

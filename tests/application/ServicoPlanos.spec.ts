@@ -204,7 +204,7 @@ describe('ServicoPlanos — regras', () => {
   it('grava regras válidas', async () => {
     const { servico, regras } = montar();
     await servico.definirRegras({ diasDeTeste: 7, planoDoTeste: 'acompanhamento', diasDeCarencia: 3 });
-    expect(regras.regras).toEqual({ diasDeTeste: 7, planoDoTeste: 'acompanhamento', diasDeCarencia: 3 });
+    expect(regras.regras).toEqual({ diasDeTeste: 7, planoDoTeste: 'acompanhamento', diasDeCarencia: 3, precoPorMembroEmCentavos: 5000 });
   });
 
   it('recusa e NÃO grava regras inválidas', async () => {
