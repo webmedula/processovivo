@@ -180,7 +180,9 @@ function desenhar(){
   }else if(!processando()&&rec&&rec.renovacaoAutomatica){
     h+='<div class="tt">Renovação automática ativa</div>'+
       '<div class="cp" style="margin-top:4px">'+(rec.proximaCobranca?'Próxima cobrança em '+esc(pv().dt(rec.proximaCobranca))+'. ':'')+
-      (rec.meio==='cartao'?'Pagamento por cartão. ':'')+'</div>';
+      (rec.meio==='cartao'?'Pagamento por cartão. ':'')+
+      (rec.membrosCobrados>0?'Valor de cada cobrança: '+esc(reais(rec.valorEmCentavos))+', com '+rec.membrosCobrados+
+        (rec.membrosCobrados===1?' estagiário. ':' estagiários. '):'')+'</div>';
     if(!confirmando){
       h+='<div style="margin-top:10px"><button type="button" class="bt2" id="pgto-cancelar">Cancelar renovação automática</button></div>';
     }else{
@@ -239,11 +241,26 @@ function painelDeConfirmacao(p,pg){
     ((pg.ambiente==='teste'||pg.ambiente==='falso')?'<div class="nota pgto-aviso-teste" role="note">'+esc(AMBIENTE_DE_TESTE)+'</div>':'')+
     '<div class="cp">Plano <strong>'+esc(p.nome)+'</strong></div>'+
     (temIa(p)?'<div class="pgto-ia">Inclui análise com IA</div>':'')+
-    '<div class="pgto-preco">'+esc(reais(p.valorDoCicloCentavos))+' por '+(p.ciclo==='mensal'?'mês':esc(p.ciclo))+'</div>'+
+    precoComEquipe(p,pg)+
     '<div class="nota">'+esc(RENOVACAO)+'</div>'+
     campoDoEmail(pg)+caixaDeAceite(pg)+
     '<div class="pgto-acoes"><button type="button" class="bt" id="pgto-continuar"'+(termosAceitos?'':' disabled')+'>Continuar para o pagamento</button> '+
     '<button type="button" class="bt2" id="pgto-voltar">Voltar</button></div></div>';
+}
+
+/* v0.77.0: cada estagiário ATIVO soma o preço do /admin ao plano. A conta é a MESMA do servidor
+   (plano do ciclo + estagiários × preço × meses do ciclo); o servidor recalcula e é ele que cobra. */
+function precoComEquipe(p,pg){
+  var por=' por '+(p.ciclo==='mensal'?'mês':esc(p.ciclo));
+  var eq=pg&&pg.equipe;
+  var n=eq&&eq.membrosAtivos>0&&eq.precoPorMembroEmCentavos>0?eq.membrosAtivos:0;
+  if(!n||!p.precoMensalCentavos)return '<div class="pgto-preco">'+esc(reais(p.valorDoCicloCentavos))+por+'</div>';
+  var meses=Math.round(p.valorDoCicloCentavos/p.precoMensalCentavos)||1;
+  var equipe=n*eq.precoPorMembroEmCentavos*meses;
+  return '<div class="cp">Plano: '+esc(reais(p.valorDoCicloCentavos))+por+'</div>'+
+    '<div class="cp">'+n+(n===1?' estagiário':' estagiários')+' × '+esc(reais(eq.precoPorMembroEmCentavos*meses))+': '+
+      esc(reais(equipe))+por+'</div>'+
+    '<div class="pgto-preco">Total: '+esc(reais(p.valorDoCicloCentavos+equipe))+por+'</div>';
 }
 
 /* O campo do e-mail de quem vai pagar (v0.49.5): rótulo associado, ajuda e erro ligados por aria-describedby. */

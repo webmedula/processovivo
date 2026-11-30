@@ -225,7 +225,7 @@ describe('ServicoAssinaturas.liberar', () => {
 
   it('o teste segue as regras configuradas: plano e duração', async () => {
     const { servico, regras } = montar();
-    regras.regras = { diasDeTeste: 7, planoDoTeste: 'acompanhamento', diasDeCarencia: 7 };
+    regras.regras = { diasDeTeste: 7, planoDoTeste: 'acompanhamento', diasDeCarencia: 7, precoPorMembroEmCentavos: 5000 };
 
     const t = await servico.criarTeste('ws1');
     expect(t.plano).toBe('acompanhamento');

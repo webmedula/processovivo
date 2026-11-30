@@ -1257,6 +1257,31 @@ const COLUNAS_ACRESCENTADAS: ReadonlyArray<{
    * nenhuma, que é o que valia na v0.74.0 para todo membro: por isso o padrão '' e SEM retrocarga.
    */
   { tabela: 'membros_equipe', coluna: 'areas', tipo: "TEXT NOT NULL DEFAULT ''" },
+  /**
+   * v0.77.0: o preço por estagiário, editável no /admin. O padrão R$ 50,00 é a decisão do dono e vale
+   * também para a linha de regras que já existe (ninguém tinha equipe cobrada antes: nada muda de valor
+   * para quem já assina, porque a recorrência só é ajustada quando a equipe muda).
+   */
+  {
+    tabela: 'regras_assinatura',
+    coluna: 'preco_por_membro_centavos',
+    tipo: 'INTEGER NOT NULL DEFAULT 5000',
+  },
+  /**
+   * v0.77.0: quantos estagiários estão dentro do valor da recorrência. Antes disso, nenhum: 0 é a verdade
+   * para toda linha antiga (a equipe não era cobrada), sem retrocarga.
+   */
+  {
+    tabela: 'cobrancas_recorrentes',
+    coluna: 'membros_cobrados',
+    tipo: 'INTEGER NOT NULL DEFAULT 0',
+  },
+  /** v0.77.0: o preço por estagiário que entrou no valor (para tirar a equipe da conta sem adivinhar). */
+  {
+    tabela: 'cobrancas_recorrentes',
+    coluna: 'preco_por_membro_cobrado_centavos',
+    tipo: 'INTEGER NOT NULL DEFAULT 0',
+  },
 ];
 
 function migrarColunas(db: DatabaseSync): void {

@@ -555,9 +555,10 @@ export function montarAplicacao(config: Config): Aplicacao {
     urlBase: config.http.urlBase,
   });
 
+  const repositorioEquipe = new RepositorioEquipeSqlite(db);
   const equipe = new ServicoEquipe({
     habilitada: config.equipe.habilitada,
-    repositorio: new RepositorioEquipeSqlite(db),
+    repositorio: repositorioEquipe,
     usuarios,
     contas,
     tokens: tokensDeSessao,
@@ -994,6 +995,22 @@ export function montarAplicacao(config: Config): Aplicacao {
     versao: VERSAO,
   });
 
+  const pagamentos = montarPagamentos(
+    config,
+    db,
+    logger,
+    assinaturas,
+    repositorioPlanos,
+    usuarios,
+    notificador,
+    {
+      regras: repositorioRegras,
+      membrosAtivos: (ws) => repositorioEquipe.contarMembrosAtivos(ws),
+    },
+  );
+  // A equipe mudou → o valor das próximas cobranças do escritório é refeito (nunca derruba a equipe).
+  if (pagamentos) equipe.ligarCobranca((ws) => pagamentos.ajustarValorDaEquipe(ws));
+
   return {
     buscarProcessoPorNumero,
     buscarProcessosPorOab: new BuscarProcessosPorOab(provider),
@@ -1024,15 +1041,7 @@ export function montarAplicacao(config: Config): Aplicacao {
     drive,
     loginGoogle: montarLoginGoogle(config, db, logger, contas, usuarios),
     equipe,
-    pagamentos: montarPagamentos(
-      config,
-      db,
-      logger,
-      assinaturas,
-      repositorioPlanos,
-      usuarios,
-      notificador,
-    ),
+    pagamentos,
     agendadorLeitor,
     agendadorLimpezaLeitor,
     calendario,
@@ -1102,6 +1111,10 @@ function montarPagamentos(
   planos: RepositorioPlanosSqlite,
   usuarios: RepositorioUsuarios,
   notificador: Notificador,
+  equipe: {
+    readonly regras: RepositorioRegrasDeAssinaturaSqlite;
+    readonly membrosAtivos: (workspace: string) => Promise<number>;
+  },
 ): ServicoPagamentos | undefined {
   if (!config.pagamento.habilitado) return undefined;
   const gateway: GatewayDePagamento =
@@ -1137,6 +1150,9 @@ function montarPagamentos(
     notificador,
     urlBase: config.pagamento.urlBase,
     versaoDosTermos: config.pagamento.versaoDosTermos,
+    // Estagiário cobrado à parte (v0.77.0): preço das regras do /admin, contagem dos ativos.
+    regras: equipe.regras,
+    membrosAtivos: equipe.membrosAtivos,
     ...(config.pagamento.emailDoOperador
       ? { emailDoOperador: config.pagamento.emailDoOperador }
       : {}),

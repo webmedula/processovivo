@@ -97,7 +97,10 @@ export class ServicoPlanos {
     const plano = await this.planos.porCodigo(codigo);
     if (!plano) {
       const todos = await this.listar();
-      throw new PlanoDesconhecidoError(codigo, todos.map((p) => p.codigo));
+      throw new PlanoDesconhecidoError(
+        codigo,
+        todos.map((p) => p.codigo),
+      );
     }
     return plano;
   }
@@ -162,7 +165,10 @@ export class ServicoPlanos {
     validarPlano(plano);
 
     await this.planos.salvar(plano);
-    this.logger.info('plano criado', { codigo, disponivel: plano.disponivelParaContratacao });
+    this.logger.info('plano criado', {
+      codigo,
+      disponivel: plano.disponivelParaContratacao,
+    });
     return plano;
   }
 
@@ -202,12 +208,17 @@ export class ServicoPlanos {
     // as regras pela porta dos fundos.
     const regras = await this.repositorioRegras.ler();
     if (regras.planoDoTeste === codigo) {
-      const catalogo = (await this.planos.listar()).map((p) => (p.codigo === codigo ? novo : p));
+      const catalogo = (await this.planos.listar()).map((p) =>
+        p.codigo === codigo ? novo : p,
+      );
       validarRegras(regras, catalogo);
     }
 
     await this.planos.salvar(novo);
-    this.logger.info('plano alterado', { codigo, disponivel: novo.disponivelParaContratacao });
+    this.logger.info('plano alterado', {
+      codigo,
+      disponivel: novo.disponivelParaContratacao,
+    });
     return novo;
   }
 
@@ -216,11 +227,19 @@ export class ServicoPlanos {
   }
 
   /** @throws {RegrasDeAssinaturaInvalidasError} */
-  async definirRegras(regras: RegrasDeAssinatura): Promise<RegrasDeAssinatura> {
+  async definirRegras(
+    regras: Omit<RegrasDeAssinatura, 'precoPorMembroEmCentavos'> & {
+      /** Ausente = mantém o que está gravado (painel antigo, scripts). */
+      readonly precoPorMembroEmCentavos?: number;
+    },
+  ): Promise<RegrasDeAssinatura> {
+    const atuais = await this.repositorioRegras.ler();
     const limpas: RegrasDeAssinatura = {
       diasDeTeste: regras.diasDeTeste,
       planoDoTeste: regras.planoDoTeste.trim(),
       diasDeCarencia: regras.diasDeCarencia,
+      precoPorMembroEmCentavos:
+        regras.precoPorMembroEmCentavos ?? atuais.precoPorMembroEmCentavos,
     };
     validarRegras(limpas, await this.planos.listar());
     await this.repositorioRegras.salvar(limpas);

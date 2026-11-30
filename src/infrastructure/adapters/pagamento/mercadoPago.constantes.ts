@@ -15,7 +15,10 @@ import type {
 export const BASE_DA_API = 'https://api.mercadopago.com';
 
 export const CAMINHOS = {
-  /** Criar (POST), consultar (GET) e alterar/cancelar (PUT `/{id}`) a assinatura. */
+  /**
+   * Criar (POST), consultar (GET) e alterar/cancelar (PUT `/{id}`) a assinatura. CONFIRMAR (v0.77.0): a
+   * mudança de valor da equipe é `PUT /{id}` com `auto_recurring.transaction_amount` + `currency_id`.
+   */
   assinaturas: '/preapproval',
   /** A parcela recorrente: GET `/{id}`. */
   cobrancas: '/authorized_payments',

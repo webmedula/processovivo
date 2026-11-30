@@ -4,9 +4,7 @@ import {
   GatewayDePagamentoIndisponivelError,
   GatewayDePagamentoRecusouError,
 } from '../../src/domain/errors/index.js';
-import {
-  MercadoPagoAdapter,
-} from '../../src/infrastructure/adapters/pagamento/MercadoPagoAdapter.js';
+import { MercadoPagoAdapter } from '../../src/infrastructure/adapters/pagamento/MercadoPagoAdapter.js';
 import type {
   PedidoDoGateway,
   RespostaDoGateway,
@@ -396,6 +394,25 @@ describe('MercadoPagoAdapter — cancelar', () => {
       'https://api.mercadopago.com/preapproval/sintetica-assinatura-1',
     );
     expect(JSON.parse(t2.pedidos[0]!.corpo!)).toEqual({ status: 'cancelled' });
+  });
+});
+
+describe('MercadoPagoAdapter — mudar o valor (equipe, v0.77.0)', () => {
+  it('faz PUT /preapproval/{id} só com o valor em reais e a moeda, e nunca repete', async () => {
+    const { gw, transporte } = adapter([ok({}, 503), ok({ id: 'x' })]);
+    await expect(
+      gw.alterarValorDaAssinatura('sintetica-assinatura-1', 9990),
+    ).rejects.toBeInstanceOf(GatewayDePagamentoIndisponivelError);
+    expect(transporte.pedidos).toHaveLength(1);
+    const { gw: gw2, transporte: t2 } = adapter([ok({ id: 'x' })]);
+    await gw2.alterarValorDaAssinatura('sintetica-assinatura-1', 9990);
+    expect(t2.pedidos[0]!.metodo).toBe('PUT');
+    expect(t2.pedidos[0]!.url).toBe(
+      'https://api.mercadopago.com/preapproval/sintetica-assinatura-1',
+    );
+    expect(JSON.parse(t2.pedidos[0]!.corpo!)).toEqual({
+      auto_recurring: { transaction_amount: 99.9, currency_id: 'BRL' },
+    });
   });
 });
 

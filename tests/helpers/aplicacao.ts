@@ -846,8 +846,11 @@ export function aplicacaoDeTeste(
         })
       : undefined;
 
+  const repositorioEquipe = new RepositorioEquipeSqlite(db);
   const pagamentos = opcoes.pagamentos
     ? new ServicoPagamentos({
+        regras: repositorioRegras,
+        membrosAtivos: (ws) => repositorioEquipe.contarMembrosAtivos(ws),
         gateway: opcoes.pagamentos.gateway,
         repositorio: new RepositorioPagamentosSqlite(db),
         planos: repositorioPlanos,
@@ -909,7 +912,7 @@ export function aplicacaoDeTeste(
 
   const equipe = new ServicoEquipe({
     habilitada: opcoes.equipe?.habilitada ?? false,
-    repositorio: new RepositorioEquipeSqlite(db),
+    repositorio: repositorioEquipe,
     usuarios,
     contas,
     tokens: tokensDeSessao,
@@ -920,6 +923,7 @@ export function aplicacaoDeTeste(
     logger: loggerSilencioso,
     ...(opcoes.agora ? { agora: opcoes.agora } : {}),
   });
+  if (pagamentos) equipe.ligarCobranca((ws) => pagamentos.ajustarValorDaEquipe(ws));
 
   return {
     equipe,

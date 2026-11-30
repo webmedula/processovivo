@@ -239,6 +239,8 @@ const corpoRegras = z.object({
   diasDeTeste: z.number().int(),
   planoDoTeste: z.string(),
   diasDeCarencia: z.number().int(),
+  /** v0.77.0: o preço mensal por estagiário, em centavos. A faixa é conferida em `validarRegras`. */
+  precoPorMembroEmCentavos: z.number().int().optional(),
 });
 
 /** Recurso desconhecido passa daqui e é recusado, com nome, em `validarPlano`. */
@@ -744,7 +746,14 @@ export function rotasDeAdmin(opcoes: OpcoesRotasAdmin): FastifyPluginAsync {
 
     servidor.put<{ Body: unknown }>(ROTA_ADMIN_REGRAS, async (req) => {
       const d = corpoRegras.parse(req.body);
-      return opcoes.planos.definirRegras(d);
+      return opcoes.planos.definirRegras({
+        diasDeTeste: d.diasDeTeste,
+        planoDoTeste: d.planoDoTeste,
+        diasDeCarencia: d.diasDeCarencia,
+        ...(d.precoPorMembroEmCentavos !== undefined
+          ? { precoPorMembroEmCentavos: d.precoPorMembroEmCentavos }
+          : {}),
+      });
     });
 
     /**

@@ -96,6 +96,7 @@ interface LinhaRegras {
   dias_de_teste: number;
   plano_do_teste: string;
   dias_de_carencia: number;
+  preco_por_membro_centavos: number;
 }
 
 export class RepositorioRegrasDeAssinaturaSqlite implements RepositorioRegrasDeAssinatura {
@@ -110,19 +111,22 @@ export class RepositorioRegrasDeAssinaturaSqlite implements RepositorioRegrasDeA
       diasDeTeste: linha.dias_de_teste,
       planoDoTeste: linha.plano_do_teste,
       diasDeCarencia: linha.dias_de_carencia,
+      precoPorMembroEmCentavos: linha.preco_por_membro_centavos,
     };
   }
 
   async salvar(r: RegrasDeAssinatura): Promise<void> {
     this.db
       .prepare(
-        `INSERT INTO regras_assinatura (id, dias_de_teste, plano_do_teste, dias_de_carencia)
-         VALUES (1, ?, ?, ?)
+        `INSERT INTO regras_assinatura
+           (id, dias_de_teste, plano_do_teste, dias_de_carencia, preco_por_membro_centavos)
+         VALUES (1, ?, ?, ?, ?)
          ON CONFLICT (id) DO UPDATE SET
-           dias_de_teste    = excluded.dias_de_teste,
-           plano_do_teste   = excluded.plano_do_teste,
-           dias_de_carencia = excluded.dias_de_carencia`,
+           dias_de_teste             = excluded.dias_de_teste,
+           plano_do_teste            = excluded.plano_do_teste,
+           dias_de_carencia          = excluded.dias_de_carencia,
+           preco_por_membro_centavos = excluded.preco_por_membro_centavos`,
       )
-      .run(r.diasDeTeste, r.planoDoTeste, r.diasDeCarencia);
+      .run(r.diasDeTeste, r.planoDoTeste, r.diasDeCarencia, r.precoPorMembroEmCentavos);
   }
 }

@@ -201,7 +201,7 @@ describe('Regras de assinatura — validação', () => {
   it('aceita carência zero e teste no plano mais simples', () => {
     expect(() =>
       validarRegras(
-        { diasDeTeste: 7, planoDoTeste: 'acompanhamento', diasDeCarencia: 0 },
+        { diasDeTeste: 7, planoDoTeste: 'acompanhamento', diasDeCarencia: 0, precoPorMembroEmCentavos: 5000 },
         PLANOS_INICIAIS,
       ),
     ).not.toThrow();

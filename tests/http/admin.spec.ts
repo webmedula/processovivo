@@ -398,6 +398,7 @@ describe('Área administrativa — planos e regras', () => {
       diasDeTeste: 14,
       planoDoTeste: 'pecas',
       diasDeCarencia: 7,
+      precoPorMembroEmCentavos: 5000,
     });
   });
 
@@ -560,5 +561,37 @@ describe('Área administrativa — planos e regras', () => {
     });
     expect(r.statusCode).toBe(400);
     expect(r.json().erro).toBe('REGRAS_DE_ASSINATURA_INVALIDAS');
+  });
+
+  it('o preço por estagiário se edita nas regras, e o painel antigo (sem o campo) não o apaga', async () => {
+    const salvar = (payload: Record<string, unknown>) =>
+      servidor.inject({
+        method: 'PUT',
+        url: '/admin/api/regras',
+        headers: auth,
+        payload,
+      });
+    const base = { diasDeTeste: 14, planoDoTeste: 'pecas', diasDeCarencia: 7 };
+
+    expect(
+      (await salvar({ ...base, precoPorMembroEmCentavos: 4990 })).json()
+        .precoPorMembroEmCentavos,
+    ).toBe(4990);
+    expect((await salvar(base)).json().precoPorMembroEmCentavos).toBe(4990);
+    expect(
+      (await salvar({ ...base, precoPorMembroEmCentavos: 0 })).json()
+        .precoPorMembroEmCentavos,
+    ).toBe(0);
+
+    for (const ruim of [-1, 100_001, 12.5]) {
+      const r = await salvar({ ...base, precoPorMembroEmCentavos: ruim });
+      expect(r.statusCode).toBe(400);
+    }
+    const catalogo = await servidor.inject({
+      method: 'GET',
+      url: '/admin/api/planos',
+      headers: auth,
+    });
+    expect(catalogo.json().regras.precoPorMembroEmCentavos).toBe(0);
   });
 });

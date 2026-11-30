@@ -198,7 +198,10 @@ export function construirServidor(app: Aplicacao, config: Config): FastifyInstan
     }),
   );
   void servidor.register(
-    rotasDaEquipe(app.equipe, { cookieSeguro: config.http.cookieSeguro }),
+    rotasDaEquipe(app.equipe, {
+      cookieSeguro: config.http.cookieSeguro,
+      pagamentos: app.pagamentos,
+    }),
   );
   void servidor.register(
     rotasDoLoginGoogle(app.loginGoogle, { cookieSeguro: config.http.cookieSeguro }),

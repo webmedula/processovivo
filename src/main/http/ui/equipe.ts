@@ -186,6 +186,8 @@ window.__pvAoIniciar=function(){
 var linkNovo=null;   /* {email, link} do último convite criado, só na memória */
 var editando=null;   /* id do estagiário cujos processos estão abertos */
 
+function reaisEq(c){return (c/100).toLocaleString('pt-BR',{style:'currency',currency:'BRL'})}
+
 function cartao(){
   var alvo=$('eq-cartao');if(!alvo)return;
   pv().api('/v1/equipe').then(function(r){
@@ -196,6 +198,12 @@ function cartao(){
       'Eles veem só esses processos, usam as peças e a IA pelo seu acesso ao tribunal (sem ver a sua senha) '+
       'e recebem o e-mail de atualizações dos processos deles. Calendário, custos e assinatura ficam fechados até você liberar '+
       'para cada pessoa; calendário e custos liberados mostram só os processos dela. A senha do tribunal e a equipe ficam só com você.</div>';
+    /* v0.77.0: o preço vem do servidor (editável no /admin); sem cobrança ligada, nada se fala de valor. */
+    var preco=r.cobranca&&r.cobranca.precoPorMembroEmCentavos>0?r.cobranca.precoPorMembroEmCentavos:0;
+    if(preco){
+      h+='<div class="nota eq-preco">Cada estagiário que aceitar o convite acrescenta '+esc(reaisEq(preco))+
+        ' por mês à sua assinatura, a partir da próxima cobrança. Ao encerrar o acesso, o valor sai na cobrança seguinte.</div>';
+    }
     h+='<div style="margin-top:12px">';
     if(r.membros.length===0)h+='<div class="nota">Ninguém na equipe ainda.</div>';
     r.membros.forEach(function(m){

@@ -5,6 +5,7 @@ import AxeBuilder from 'axe-core';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { CHROMIUM } from './ambiente.js';
 import {
+  SENHA,
   avisar,
   cadastrar,
   configDePagamento,
@@ -64,9 +65,13 @@ describe.skipIf(sem)('Assinatura online, no navegador', { timeout: 90_000 }, () 
       antes?: (c: CenarioDePagamento, ws: string) => Promise<void>;
       relogio?: boolean;
       caminho?: string;
+      equipe?: boolean;
     } = {},
   ): Promise<void> {
-    cenario = montarCenarioDePagamento({ comPagamento: opcoes.comPagamento ?? true });
+    cenario = montarCenarioDePagamento({
+      comPagamento: opcoes.comPagamento ?? true,
+      ...(opcoes.equipe ? { equipe: { habilitada: true } } : {}),
+    });
     // Servidor novo com a configuração do teste (Termos de Uso configurados, se pedido).
     const servidor = construirServidor(
       cenario.app,
@@ -635,6 +640,48 @@ describe.skipIf(sem)('Assinatura online, no navegador', { timeout: 90_000 }, () 
       expect(await rodar(), 'marcada').toBe('');
     });
   }
+
+  it('com um estagiário na equipe, a confirmação mostra plano, estagiário e o total (v0.77.0), sem violação do axe', async () => {
+    for (const escuro of [false, true]) {
+      await abrir({
+        escuro,
+        equipe: true,
+        largura: escuro ? 390 : 1280,
+        antes: async (c) => {
+          const titular = (await c.app.usuarios.porEmail('ana@exemplo.test'))!.usuario;
+          const convite = await c.app.equipe.convidar(titular, 'estagiario@exemplo.test');
+          const token = new URL(convite.link).searchParams.get('convite')!;
+          await c.app.equipe.aceitar(token, 'Estagiário Sintético', SENHA);
+        },
+      });
+      await cartao().waitFor();
+      await abrirConfirmacao();
+      const painel = page.getByRole('group', { name: 'Confirmar assinatura' });
+      const texto = (await painel.innerText()).replace(/\s+/g, ' ');
+      expect(texto).toMatch(/Plano: R\$ 49,90 por mês/);
+      expect(texto).toMatch(/1 estagiário × R\$ 50,00: R\$ 50,00 por mês/);
+      expect(texto).toMatch(/Total: R\$ 99,90 por mês/);
+      expect(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth <= window.innerWidth,
+        ),
+      ).toBe(true);
+      await page.addScriptTag({
+        content: (AxeBuilder as unknown as { source: string }).source,
+      });
+      const r = await page.evaluate(() =>
+        (window as unknown as AxeNaPagina).axe.run(
+          document.querySelector('#pv-pagamento')!,
+          {
+            rules: { 'color-contrast': { enabled: true } },
+          },
+        ),
+      );
+      expect(r.violations.map((v) => v.id)).toEqual([]);
+      await ctx.close();
+      await cenario.servidor.close();
+    }
+  });
 
   it('axe no estado "processando" (retorno do checkout), tema claro e escuro', async () => {
     for (const escuro of [false, true]) {
