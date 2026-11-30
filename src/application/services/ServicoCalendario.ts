@@ -116,6 +116,8 @@ export class ServicoCalendario {
       readonly de: string;
       readonly ate: string;
       readonly estados?: readonly EstadoDoEvento[];
+      /** Membro da equipe (v0.76.0): só os eventos destes processos, e o total também. */
+      readonly somenteDosProcessos?: ReadonlySet<string>;
     },
   ): Promise<{ eventos: EventoDeCalendario[]; totalNoIntervalo: number }> {
     if (!ehDataLocalValida(filtro.de) || !ehDataLocalValida(filtro.ate)) {
@@ -131,6 +133,24 @@ export class ServicoCalendario {
       throw new EventoDeCalendarioInvalidoError(
         `O intervalo pode ter no máximo ${INTERVALO_MAXIMO_DIAS} dias.`,
       );
+    }
+    const somente = filtro.somenteDosProcessos;
+    if (somente) {
+      // O total "sem o filtro de estado" também é só dos processos dele: contar o escritório
+      // inteiro diria ao membro quantos eventos existem nos processos que ele não vê.
+      const todos = await this.eventos.listar(workspace, {
+        de: filtro.de,
+        ate: filtro.ate,
+      });
+      const dele = todos.filter((e) => somente.has(e.numeroProcesso));
+      const estados = filtro.estados;
+      return {
+        eventos:
+          estados && estados.length > 0
+            ? dele.filter((e) => estados.includes(e.estado))
+            : dele,
+        totalNoIntervalo: dele.length,
+      };
     }
     const [eventos, totalNoIntervalo] = await Promise.all([
       this.eventos.listar(workspace, {
@@ -186,9 +206,13 @@ export class ServicoCalendario {
     workspace: string,
     id: string,
     mudancas: MudancasNoEvento,
-    opcoes: { readonly confirmar?: boolean } = {},
+    opcoes: {
+      readonly confirmar?: boolean;
+      /** Membro da equipe (v0.76.0): evento de outro processo = o mesmo "não encontrado". */
+      readonly somenteDosProcessos?: ReadonlySet<string> | undefined;
+    } = {},
   ): Promise<EventoDeCalendario> {
-    const atual = await this.exigirEvento(workspace, id);
+    const atual = await this.exigirEvento(workspace, id, opcoes.somenteDosProcessos);
     const agora = this.agora();
     let novo = temMudanca(mudancas) ? atual.editar(mudancas, agora) : atual;
     if (opcoes.confirmar) novo = novo.confirmar(agora);
@@ -196,16 +220,28 @@ export class ServicoCalendario {
     return novo;
   }
 
-  async descartar(workspace: string, id: string): Promise<EventoDeCalendario> {
-    const atual = await this.exigirEvento(workspace, id);
+  async descartar(
+    workspace: string,
+    id: string,
+    somenteDosProcessos?: ReadonlySet<string>,
+  ): Promise<EventoDeCalendario> {
+    const atual = await this.exigirEvento(workspace, id, somenteDosProcessos);
     const novo = atual.descartar(this.agora());
     if (novo !== atual) await this.eventos.salvar(novo);
     return novo;
   }
 
-  private async exigirEvento(workspace: string, id: string): Promise<EventoDeCalendario> {
+  private async exigirEvento(
+    workspace: string,
+    id: string,
+    somenteDosProcessos?: ReadonlySet<string>,
+  ): Promise<EventoDeCalendario> {
     const evento = await this.eventos.buscar(workspace, id);
-    if (!evento) throw new EventoDeCalendarioNaoEncontradoError(id);
+    if (
+      !evento ||
+      (somenteDosProcessos && !somenteDosProcessos.has(evento.numeroProcesso))
+    )
+      throw new EventoDeCalendarioNaoEncontradoError(id);
     return evento;
   }
 

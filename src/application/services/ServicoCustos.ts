@@ -776,6 +776,22 @@ export class ServicoCustos {
     }
   }
 
+  /**
+   * O processo (20 dígitos) de um lançamento ou recebimento DESTE workspace, para a rota conferir
+   * que o membro da equipe só mexe no que é dos processos dele (v0.76.0). `undefined` = não existe.
+   */
+  async numeroDoRegistro(
+    workspace: string,
+    entidade: EntidadeDoHistorico,
+    id: string,
+  ): Promise<string | undefined> {
+    const r =
+      entidade === 'lancamento'
+        ? await this.o.repositorio.buscar(workspace, id)
+        : await this.o.repositorio.buscarRecebimento(workspace, id);
+    return r?.numeroProcesso;
+  }
+
   private async exigir(workspace: string, id: string): Promise<Custo> {
     const c = await this.o.repositorio.buscar(workspace, id);
     if (!c) throw new CustoNaoEncontradoError();

@@ -4,8 +4,10 @@ import {
   LIMITE_DE_MEMBROS,
   LIMITE_DE_PROCESSOS_POR_MEMBRO,
   VALIDADE_DO_CONVITE_DIAS,
+  AREAS_DO_MEMBRO,
 } from '../../domain/entities/Equipe.js';
 import type {
+  AreaDoMembro,
   ConviteDaEquipe,
   EscopoDoMembro,
   MembroDaEquipe,
@@ -95,7 +97,11 @@ export class ServicoEquipe {
     if (!vinculo) return undefined;
     if (vinculo.encerradoEm) return 'encerrado';
     const numeros = await this.repo.numerosDe(vinculo.workspace, usuario.id);
-    return { workspace: vinculo.workspace, numeros: new Set(numeros) };
+    return {
+      workspace: vinculo.workspace,
+      numeros: new Set(numeros),
+      areas: new Set(vinculo.areas),
+    };
   }
 
   /** O nome do titular do escritório, para a tela do estagiário dizer onde ele está. */
@@ -281,6 +287,27 @@ export class ServicoEquipe {
     for (const n of numeros) if (!carteira.has(n)) throw recusaDoProcesso();
     const lista = [...numeros].sort();
     await this.repo.atribuir(titular.workspace, usuarioId, lista, this.agora());
+    return lista;
+  }
+
+  /**
+   * Substitui as áreas liberadas ao membro (v0.76.0). Quem chama já passou pelo Zod: aqui só
+   * área conhecida entra, sem repetição e na ordem da lista. Vazio = volta a ver só os processos.
+   */
+  async definirAreas(
+    titular: Usuario,
+    usuarioId: string,
+    areas: readonly AreaDoMembro[],
+  ): Promise<AreaDoMembro[]> {
+    await this.exigirTitular(titular);
+    await this.exigirMembro(titular.workspace, usuarioId);
+    const pedidas = new Set(areas);
+    const lista = AREAS_DO_MEMBRO.filter((a) => pedidas.has(a));
+    if (!(await this.repo.definirAreas(titular.workspace, usuarioId, lista))) {
+      throw recusaDoMembro();
+    }
+    // Só a lista fechada de nomes, nunca e-mail nem nome do membro.
+    this.log.info('áreas do membro da equipe alteradas', { areas: lista.join(',') });
     return lista;
   }
 

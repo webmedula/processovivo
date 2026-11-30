@@ -58,6 +58,11 @@ export interface FiltroPorCliente {
   /** A chave do cliente (`chaveDoCliente`), ou `SEM_CLIENTE`. */
   readonly cliente?: string;
   readonly somenteComSaldo?: boolean;
+  /**
+   * Membro da equipe (v0.76.0): só estes processos (20 dígitos) existem para ele — nas listas,
+   * nos totais "sem filtro", no PDF e no CSV. Ausente = o escritório inteiro.
+   */
+  readonly somenteDosProcessos?: ReadonlySet<string>;
 }
 
 export interface ClienteResumido extends ResumoDeTotais {
@@ -100,6 +105,8 @@ export interface OpcoesDoCsv {
   readonly de?: string;
   readonly ate?: string;
   readonly incluirCancelados?: boolean;
+  /** Ver `FiltroPorCliente.somenteDosProcessos`. */
+  readonly somenteDosProcessos?: ReadonlySet<string>;
 }
 
 interface DadosDoProcesso {
@@ -140,7 +147,7 @@ export class ServicoCustosPorCliente {
 
   async listar(workspace: string, filtro: FiltroPorCliente): Promise<ListaDeClientes> {
     validarPeriodo(filtro.de, filtro.ate);
-    const base = await this.carregar(workspace, false);
+    const base = await this.carregar(workspace, false, filtro.somenteDosProcessos);
     const todos = this.agrupar(base);
     const noPeriodo = this.agrupar(base, filtro);
     let clientes = [...noPeriodo.values()].map((g) => g.resumo);
@@ -166,7 +173,7 @@ export class ServicoCustosPorCliente {
     filtro: FiltroPorCliente,
   ): Promise<DetalheDoCliente> {
     validarPeriodo(filtro.de, filtro.ate);
-    const base = await this.carregar(workspace, false);
+    const base = await this.carregar(workspace, false, filtro.somenteDosProcessos);
     const grupo = this.agrupar(base, { ...filtro, somenteComSaldo: false }).get(chave);
     const todosOsDele = this.agrupar(base).get(chave);
     if (!todosOsDele) throw new CustoNaoEncontradoError();
@@ -191,7 +198,7 @@ export class ServicoCustosPorCliente {
     quem: QuemGera | undefined,
   ): Promise<{ readonly pdf: Uint8Array; readonly nomeDoArquivo: string }> {
     validarPeriodo(filtro.de, filtro.ate);
-    const base = await this.carregar(workspace, false);
+    const base = await this.carregar(workspace, false, filtro.somenteDosProcessos);
     const existe = this.agrupar(base).get(chave);
     if (!existe) throw new CustoNaoEncontradoError();
     const grupo = this.agrupar(base, filtro).get(chave);
@@ -253,7 +260,11 @@ export class ServicoCustosPorCliente {
   ): Promise<{ readonly csv: string; readonly nomeDoArquivo: string }> {
     validarPeriodo(opcoes.de, opcoes.ate);
     const numero = opcoes.numero ? NumeroCNJ.criar(opcoes.numero).digitos : undefined;
-    const base = await this.carregar(workspace, opcoes.incluirCancelados === true);
+    const base = await this.carregar(
+      workspace,
+      opcoes.incluirCancelados === true,
+      opcoes.somenteDosProcessos,
+    );
     let processos = [...base.porProcesso.values()];
     if (numero) processos = processos.filter((p) => p.numero === numero);
     if (opcoes.cliente) {
@@ -334,14 +345,27 @@ export class ServicoCustosPorCliente {
 
   // ---------------------------------------------------------------------------
 
-  private async carregar(workspace: string, incluirCancelados: boolean): Promise<Carga> {
-    const [custos, recebimentos, rotulos, categorias, comprovantes] = await Promise.all([
-      this.o.repositorio.listarDoWorkspace(workspace, {}, incluirCancelados),
-      this.o.repositorio.listarRecebimentosDoWorkspace(workspace, {}, incluirCancelados),
-      this.o.acompanhamentos.rotulosDeCliente(workspace),
-      this.o.custos.listarCategorias(workspace),
-      this.o.repositorio.listarComprovantes(workspace),
-    ]);
+  private async carregar(
+    workspace: string,
+    incluirCancelados: boolean,
+    somente?: ReadonlySet<string>,
+  ): Promise<Carga> {
+    const [custos, recebimentos, todosOsRotulos, categorias, comprovantes] =
+      await Promise.all([
+        this.o.repositorio.listarDoWorkspace(workspace, {}, incluirCancelados),
+        this.o.repositorio.listarRecebimentosDoWorkspace(
+          workspace,
+          {},
+          incluirCancelados,
+        ),
+        this.o.acompanhamentos.rotulosDeCliente(workspace),
+        this.o.custos.listarCategorias(workspace),
+        this.o.repositorio.listarComprovantes(workspace),
+      ]);
+    // O nome do cliente também sai só dos processos que ele vê (nem a grafia de outro rótulo vaza).
+    const rotulos = somente
+      ? new Map([...todosOsRotulos].filter(([n]) => somente.has(n)))
+      : todosOsRotulos;
     const porProcesso = new Map<string, DadosDoProcesso>();
     const de = (n: string): DadosDoProcesso => {
       let d = porProcesso.get(n);
@@ -351,8 +375,11 @@ export class ServicoCustosPorCliente {
       }
       return d;
     };
-    for (const c of custos) de(c.numeroProcesso).custos.push(c);
-    for (const r of recebimentos) de(r.numeroProcesso).recebimentos.push(r);
+    const entra = (n: string): boolean => !somente || somente.has(n);
+    for (const c of custos)
+      if (entra(c.numeroProcesso)) de(c.numeroProcesso).custos.push(c);
+    for (const r of recebimentos)
+      if (entra(r.numeroProcesso)) de(r.numeroProcesso).recebimentos.push(r);
     const anexos = new Map<string, number>();
     for (const c of comprovantes) anexos.set(c.custoId, (anexos.get(c.custoId) ?? 0) + 1);
     // "Grupo Lume" e "grupo  LUME" são o mesmo cliente: um nome só, estável (o do menor número).

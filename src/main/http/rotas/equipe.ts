@@ -3,6 +3,7 @@ import { z } from 'zod';
 import type { ServicoEquipe } from '../../../application/services/ServicoEquipe.js';
 import { NumeroCNJ } from '../../../domain/entities/NumeroCNJ.js';
 import type { Usuario } from '../../../domain/entities/Usuario.js';
+import { AREAS_DO_MEMBRO } from '../../../domain/entities/Equipe.js';
 import { EquipeRecusadaError } from '../../../domain/errors/index.js';
 import { cookieDeSessao } from '../../../infrastructure/seguranca/sessao.js';
 import { TAMANHO_MINIMO_SENHA } from '../../../infrastructure/seguranca/senha.js';
@@ -22,6 +23,9 @@ const corpoAceite = z
   .strict();
 const corpoProcessos = z
   .object({ numeros: z.array(z.string().min(1).max(40)).max(2000) })
+  .strict();
+const corpoAreas = z
+  .object({ areas: z.array(z.enum(AREAS_DO_MEMBRO)).max(AREAS_DO_MEMBRO.length * 2) })
   .strict();
 const paramsId = z.object({ id: z.string().min(1).max(64) });
 
@@ -70,12 +74,14 @@ export function rotasDaEquipe(
       return {
         disponivel: true,
         limiteDeMembros: r.limiteDeMembros,
+        areasDisponiveis: AREAS_DO_MEMBRO,
         membros: r.membros.map((m) => ({
           id: m.usuarioId,
           nome: m.nome,
           email: m.email,
           desde: m.desde.toISOString(),
           processos: m.processos,
+          areas: m.areas,
         })),
         convites: r.convites.map((c) => ({
           id: c.id,
@@ -96,6 +102,8 @@ export function rotasDaEquipe(
         membro: true,
         escritorio: titularDoEscritorio ?? null,
         processos: req.membro.numeros.size,
+        // Na ordem da lista: a tela mostra só os itens do menu destas áreas.
+        areas: AREAS_DO_MEMBRO.filter((a) => req.membro?.areas.has(a)),
       };
     });
 
@@ -134,6 +142,13 @@ export function rotasDaEquipe(
       const { numeros } = corpoProcessos.parse(req.body);
       const gravados = await exigir().atribuir(titular(req), id, numeros);
       return { numeros: gravados.map(formatado) };
+    });
+
+    /** As áreas liberadas a este membro (v0.76.0). Substitui o conjunto inteiro. */
+    servidor.put('/v1/equipe/membros/:id/areas', async (req) => {
+      const { id } = paramsId.parse(req.params);
+      const { areas } = corpoAreas.parse(req.body);
+      return { areas: await exigir().definirAreas(titular(req), id, areas) };
     });
 
     servidor.delete('/v1/equipe/membros/:id', async (req) => {

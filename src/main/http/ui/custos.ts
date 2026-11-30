@@ -285,6 +285,8 @@ function opcoesDeCategoria(atual,busca){
     });
     if(itens)h+='<optgroup label="'+esc(g.nome)+'">'+itens+'</optgroup>';
   });
+  /* Membro da equipe (v0.76.0) não cria subcategoria: o catálogo é do escritório inteiro. */
+  if(window.__pvEquipe&&window.__pvEquipe.membro())return h;
   return h+'<option value="'+NOVA+'"'+(atual===NOVA?' selected':'')+'>Nova subcategoria…</option>';
 }
 function opcoesDeGrupo(atual){

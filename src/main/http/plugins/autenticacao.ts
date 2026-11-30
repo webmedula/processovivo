@@ -2,7 +2,7 @@ import { timingSafeEqual } from 'node:crypto';
 import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
 import fp from 'fastify-plugin';
 import type { ServicoContas } from '../../../application/services/ServicoContas.js';
-import type { EscopoDoMembro } from '../../../domain/entities/Equipe.js';
+import type { AreaDoMembro, EscopoDoMembro } from '../../../domain/entities/Equipe.js';
 import type { Usuario } from '../../../domain/entities/Usuario.js';
 import type { RepositorioChavesApi } from '../../../domain/ports/RepositorioChavesApi.js';
 import { tokenDoCabecalho } from '../../../infrastructure/seguranca/sessao.js';
@@ -26,7 +26,12 @@ declare module 'fastify' {
      * Presente quando quem entrou é ESTAGIÁRIO de um escritório (v0.74.0). Aí `workspace` é o
      * do titular, e a trava `acessoDoMembro` limita as rotas e os processos a `numeros`.
      */
-    membro?: { readonly usuarioId: string; readonly numeros: ReadonlySet<string> };
+    membro?: {
+      readonly usuarioId: string;
+      readonly numeros: ReadonlySet<string>;
+      /** Áreas que o titular liberou (v0.76.0). Vazio = só os processos atribuídos. */
+      readonly areas: ReadonlySet<AreaDoMembro>;
+    };
   }
 }
 
@@ -108,7 +113,11 @@ const autenticacaoPlugin: FastifyPluginAsync<OpcoesAutenticacao> = async (
           requisicao.usuario = usuario;
           requisicao.workspace = escopo ? escopo.workspace : usuario.workspace;
           if (escopo) {
-            requisicao.membro = { usuarioId: usuario.id, numeros: escopo.numeros };
+            requisicao.membro = {
+              usuarioId: usuario.id,
+              numeros: escopo.numeros,
+              areas: escopo.areas,
+            };
           }
           // O rate limit por conta é o que sustenta o cadastro ABERTO: sem ele,
           // um cadastro abusivo gastaria a cota compartilhada do CNJ, que é

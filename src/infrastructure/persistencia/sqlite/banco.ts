@@ -1237,6 +1237,11 @@ const COLUNAS_ACRESCENTADAS: ReadonlyArray<{
    */
   { tabela: 'acompanhamentos', coluna: 'tribunal_assinatura', tipo: 'TEXT' },
   { tabela: 'novidades', coluna: 'fonte', tipo: 'TEXT' },
+  /*
+   * v0.76.0: as áreas que o titular liberou ao membro da equipe (`calendario,custos,…`). Vazio =
+   * nenhuma, que é o que valia na v0.74.0 para todo membro: por isso o padrão '' e SEM retrocarga.
+   */
+  { tabela: 'membros_equipe', coluna: 'areas', tipo: "TEXT NOT NULL DEFAULT ''" },
 ];
 
 function migrarColunas(db: DatabaseSync): void {
