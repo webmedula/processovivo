@@ -1,6 +1,9 @@
 import { z } from 'zod';
 import { veioDoTribunal } from '../../../domain/entities/atosDoTribunalNoRetrato.js';
-import { WorkspaceNaoResolvidoError } from '../../../domain/errors/index.js';
+import {
+  AcessoDeMembroNegadoError,
+  WorkspaceNaoResolvidoError,
+} from '../../../domain/errors/index.js';
 import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
 import type {
   EstadoDaVerificacao,
@@ -27,7 +30,7 @@ import type { Parte } from '../../../domain/entities/Parte.js';
 import type { RepositorioPartesDoTribunal } from '../../../domain/ports/RepositorioPartesDoTribunal.js';
 
 /**
- * As partes que as colunas "Partes" mostram (v0.73.0): as do cabeçalho dos AUTOS quando a
+ * As partes que as colunas "Partes" mostram (v0.75.0): as do cabeçalho dos AUTOS quando a
  * conta já carregou as peças do processo, senão as do retrato (o Diário, que só conhece quem
  * foi intimado). Processo em segredo de justiça fica com o retrato: a lista guardada não
  * entra em listagem de processo sigiloso.
@@ -57,6 +60,22 @@ async function partesDaConta(
   } catch {
     return new Map();
   }
+}
+
+import { nomeDaClasse } from '../../../domain/entities/nomeDaClasse.js';
+import { numerosDoMembro } from '../plugins/acessoDoMembro.js';
+
+/**
+ * Estagiário (v0.74.0): só os processos atribuídos a ele. Para o titular devolve a lista
+ * inteira. TODA lista desta rota que sai do escritório passa por aqui — a trava de rotas só
+ * libera estas rotas como `filtrada` porque o corte é feito aqui.
+ */
+function doEscopo<T extends { readonly numero: string }>(
+  req: FastifyRequest,
+  lista: readonly T[],
+): T[] {
+  const numeros = numerosDoMembro(req);
+  return numeros ? lista.filter((x) => numeros.has(x.numero)) : [...lista];
 }
 
 /**
@@ -118,7 +137,7 @@ function resumoJson(
     // e numa carteira de centenas isso é o trabalho que o sistema existe para
     // fazer. Só nome e polo: advogados de cada parte ficam para a tela do
     // processo, senão a listagem cresce sem que a lista mostre isso.
-    // (v0.73.0) Dos autos quando a conta já carregou as peças; senão, do Diário (`partesDe`).
+    // (v0.75.0) Dos autos quando a conta já carregou as peças; senão, do Diário (`partesDe`).
     partes: partes.map((parte) => ({
       nome: parte.nome,
       polo: parte.polo,
@@ -218,6 +237,33 @@ function novidadeJson(n: Novidade, chaveDoAto: string | null): Record<string, un
     }).exigeAcao,
     vista: n.vistaEm !== undefined,
   };
+}
+
+/** Tribunais e classes (normalizadas, como `facetas` do repositório) de uma carteira já cortada. */
+function facetasDe(lista: readonly AcompanhamentoResumido[]): {
+  tribunais: string[];
+  classes: string[];
+} {
+  const tribunais = [
+    ...new Set(lista.map((a) => a.processo?.tribunal).filter((t): t is string => !!t)),
+  ].sort();
+  const classes = [
+    ...new Set(
+      lista.map((a) => nomeDaClasse(a.processo?.classe ?? '')).filter((c) => c !== ''),
+    ),
+  ].sort((a, b) => a.localeCompare(b, 'pt-BR'));
+  return { tribunais, classes };
+}
+
+/** Rótulos de cliente distintos de uma carteira já cortada, na ordem do repositório. */
+function clientesDe(lista: readonly AcompanhamentoResumido[]): string[] {
+  return [
+    ...new Set(
+      lista
+        .map((a) => a.cliente?.trim())
+        .filter((c): c is string => c !== undefined && c !== ''),
+    ),
+  ].sort((a, b) => a.localeCompare(b, 'pt-BR', { sensitivity: 'base' }));
 }
 
 /** Teto de nomes por polo na lista; o total real vai junto, para a tela dizer quantos faltam. */
@@ -426,24 +472,28 @@ export function rotasDeAcompanhamento(
   janelas: JanelasDasTelas,
   // Injetável: as janelas de dias se testam com relógio fixo, nunca com sleep.
   agora: () => Date = () => new Date(),
-  // (v0.73.0) Partes dos autos guardadas por conta; sem ele, as colunas usam as do Diário.
+  // (v0.75.0) Partes dos autos guardadas por conta; sem ele, as colunas usam as do Diário.
   partesDoTribunal?: RepositorioPartesDoTribunal,
 ): FastifyPluginAsync {
   return async (servidor) => {
     servidor.get<{ Querystring: QueryLista }>('/v1/acompanhamentos', async (req) => {
       const q = req.query;
-      const lista = await servico.listar(workspaceDe(req), {
-        ...(q.texto ? { texto: q.texto } : {}),
-        ...(q.tribunal ? { tribunal: q.tribunal } : {}),
-        ...(q.parte ? { parte: q.parte } : {}),
-        ...(q.cliente ? { cliente: q.cliente } : {}),
-        ...(q.classe ? { classe: q.classe } : {}),
-        ...(verdadeiro(q.comNovidade) ? { somenteComNovidade: true } : {}),
-        ...(diasValidos(q.ultimosDias) !== undefined
-          ? { movimentadoNosUltimosDias: diasValidos(q.ultimosDias) as number }
-          : {}),
-        ...(q.ordem ? { ordem: q.ordem } : {}),
-      });
+      const lista = doEscopo(
+        req,
+        await servico.listar(workspaceDe(req), {
+          ...(q.texto ? { texto: q.texto } : {}),
+          ...(q.tribunal ? { tribunal: q.tribunal } : {}),
+          ...(q.parte ? { parte: q.parte } : {}),
+          ...(q.cliente ? { cliente: q.cliente } : {}),
+          ...(q.classe ? { classe: q.classe } : {}),
+          ...(verdadeiro(q.comNovidade) ? { somenteComNovidade: true } : {}),
+          ...(diasValidos(q.ultimosDias) !== undefined
+            ? { movimentadoNosUltimosDias: diasValidos(q.ultimosDias) as number }
+            : {}),
+          ...(q.ordem ? { ordem: q.ordem } : {}),
+        }),
+      );
+      const membro = numerosDoMembro(req);
       const doTribunal = await partesDaConta(partesDoTribunal, workspaceDe(req));
       return {
         total: lista.length,
@@ -451,7 +501,9 @@ export function rotasDeAcompanhamento(
         // "mostrando 1 de 3" em vez de mostrar 1 e calar sobre os outros 2 —
         // que foi como um filtro esquecido convenceu o dono do produto de que
         // o sistema tinha perdido processos.
-        totalSemFiltro: await servico.contarAcompanhamentos(workspaceDe(req)),
+        totalSemFiltro: membro
+          ? doEscopo(req, await servico.listar(workspaceDe(req))).length
+          : await servico.contarAcompanhamentos(workspaceDe(req)),
         acompanhamentos: lista.map((a) =>
           resumoJson(a, janelas.pendenciaJanelaDias, agora(), partesDe(a, doTribunal)),
         ),
@@ -538,7 +590,9 @@ export function rotasDeAcompanhamento(
     );
 
     servidor.get('/v1/clientes', async (req) => {
-      const lista = await servico.clientes(workspaceDe(req));
+      const lista = numerosDoMembro(req)
+        ? clientesDe(doEscopo(req, await servico.listar(workspaceDe(req))))
+        : await servico.clientes(workspaceDe(req));
       return { total: lista.length, clientes: lista };
     });
 
@@ -592,18 +646,22 @@ export function rotasDeAcompanhamento(
       const todas = q.janela === 'todas';
       // Lê tudo e deixa a janela para o domínio: só assim dá para dizer quantas
       // atualizações ficaram de fora (e nada é descartado em silêncio).
-      const lista = await servico.novidades(ws, {
-        ...(q.numero ? { numero: q.numero.replace(/\D/g, '') } : {}),
-        ...(q.tribunal ? { tribunal: q.tribunal } : {}),
-        ...(verdadeiro(q.naoVistas) ? { somenteNaoVistas: true } : {}),
-        limite: q.limite ? Number(q.limite) : LIMITE_DE_LEITURA_DAS_NOVIDADES,
-      });
+      const lista = doEscopo(
+        req,
+        await servico.novidades(ws, {
+          ...(q.numero ? { numero: q.numero.replace(/\D/g, '') } : {}),
+          ...(q.tribunal ? { tribunal: q.tribunal } : {}),
+          ...(verdadeiro(q.naoVistas) ? { somenteNaoVistas: true } : {}),
+          limite: q.limite ? Number(q.limite) : LIMITE_DE_LEITURA_DAS_NOVIDADES,
+        }),
+      );
+      const membro = numerosDoMembro(req);
       const janelaDias = todas ? undefined : janelas.novidadesJanelaDias;
       const instante = agora();
       const agrupadas = agruparNovidades(lista, instante, janelaDias);
       // Sempre do workspace de quem pediu: a carteira de outro nunca entra aqui.
       const infoPorNumero = new Map<string, Record<string, unknown>>();
-      const carteira = await servico.listar(ws);
+      const carteira = doEscopo(req, await servico.listar(ws));
       const doTribunal = await partesDaConta(partesDoTribunal, ws);
       const retratoPorNumero = new Map<string, Acompanhamento>();
       for (const a of carteira) {
@@ -651,9 +709,12 @@ export function rotasDeAcompanhamento(
           // processo de OUTRO tribunal está dentro do período é preciso a leitura inteira.
           const todos = q.tribunal
             ? agruparNovidades(
-                await servico.novidades(ws, {
-                  limite: q.limite ? Number(q.limite) : LIMITE_DE_LEITURA_DAS_NOVIDADES,
-                }),
+                doEscopo(
+                  req,
+                  await servico.novidades(ws, {
+                    limite: q.limite ? Number(q.limite) : LIMITE_DE_LEITURA_DAS_NOVIDADES,
+                  }),
+                ),
                 instante,
                 janelaDias,
               )
@@ -668,7 +729,15 @@ export function rotasDeAcompanhamento(
         total: agrupadas.dentroDaJanela,
         // Contam ATUALIZAÇÕES não vistas, não linhas: o menu e o painel
         // continuam com o mesmo número de antes do agrupamento.
-        naoVistas: await servico.contarNaoVistas(ws),
+        naoVistas: membro
+          ? doEscopo(
+              req,
+              await servico.novidades(ws, {
+                somenteNaoVistas: true,
+                limite: LIMITE_DE_LEITURA_DAS_NOVIDADES,
+              }),
+            ).length
+          : await servico.contarNaoVistas(ws),
         // Quantos processos o assinante acompanha.
         //
         // Vai JUNTO das novidades porque a tela inicial mostra movimentação
@@ -678,7 +747,7 @@ export function rotasDeAcompanhamento(
         // logo depois de ela ter cadastrado três processos. Foi exatamente o
         // que aconteceu num teste real: o dado estava salvo, e a interface
         // convenceu o dono de que tinha sumido.
-        acompanhados: await servico.contarAcompanhamentos(ws),
+        acompanhados: membro ? carteira.length : await servico.contarAcompanhamentos(ws),
         // `null` = "Todas". A tela usa para rotular a alternância e dizer
         // quantas atualizações mais antigas não estão na lista.
         janelaDias: janelaDias ?? null,
@@ -725,6 +794,17 @@ export function rotasDeAcompanhamento(
     servidor.post<{ Body: { numero?: string } }>(
       '/v1/novidades/marcar-vistas',
       async (req) => {
+        const membro = numerosDoMembro(req);
+        if (membro) {
+          // Estagiário: só os processos dele (o número pedido tem de ser um deles).
+          const pedido = req.body?.numero?.replace(/\D/g, '');
+          if (pedido && !membro.has(pedido)) throw new AcessoDeMembroNegadoError();
+          let marcadas = 0;
+          for (const n of pedido ? [pedido] : [...membro]) {
+            marcadas += await servico.marcarComoVistas(workspaceDe(req), n);
+          }
+          return { marcadas };
+        }
         const marcadas = await servico.marcarComoVistas(
           workspaceDe(req),
           req.body?.numero,
@@ -738,6 +818,14 @@ export function rotasDeAcompanhamento(
       // Os rótulos de cliente entram nas facetas, e não numa chamada própria:
       // a tela precisa dos três seletores ao mesmo tempo, e três requisições
       // para montar uma barra de filtros é latência sem contrapartida.
+      if (numerosDoMembro(req)) {
+        const minha = doEscopo(req, await servico.listar(ws));
+        return {
+          ...facetasDe(minha),
+          clientes: clientesDe(minha),
+          pendenciaJanelaDias: janelas.pendenciaJanelaDias,
+        };
+      }
       const [facetas, clientes] = await Promise.all([
         servico.facetas(ws),
         servico.clientes(ws),

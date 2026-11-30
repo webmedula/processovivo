@@ -1,0 +1,232 @@
+/// <reference lib="dom" />
+import AxeBuilder from 'axe-core';
+import { chromium } from 'playwright-core';
+import type { Browser, BrowserContext, Page } from 'playwright-core';
+import type { FastifyInstance } from 'fastify';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { CHROMIUM } from './ambiente.js';
+import { esperarConsolePronto } from './console.js';
+import { carregarConfig } from '../../src/infrastructure/config/env.js';
+import { construirServidor } from '../../src/main/http/servidor.js';
+import { NumeroCNJ } from '../../src/domain/entities/NumeroCNJ.js';
+import { aplicacaoDeTeste } from '../helpers/aplicacao.js';
+import { ProviderFalso, umProcesso } from '../helpers/fabricas.js';
+
+/*
+ * Equipe do escritório (v0.74.0) NUM NAVEGADOR: o titular convida e escolhe os processos em
+ * "Minha conta"; o estagiário abre o link, cria a senha e entra vendo só o que é dele, sem os
+ * itens do menu que o servidor recusaria. Servidor e console reais, contas e números sintéticos.
+ */
+const sem = CHROMIUM === undefined;
+const SENHA = 'uma-senha-boa-o-bastante';
+const PROCESSO_A = '1234567-47.2023.8.26.0100';
+const PROCESSO_B = '5818922-04.2026.8.09.0011';
+
+interface AxeNaPagina {
+  axe: {
+    run(
+      raiz: Element,
+      o: object,
+    ): Promise<{ violations: Array<{ id: string; nodes: Array<{ target: string[] }> }> }>;
+  };
+}
+
+describe.skipIf(sem)('Equipe do escritório, no navegador', { timeout: 120_000 }, () => {
+  let browser: Browser;
+  let servidor: FastifyInstance;
+  let url = '';
+  const contextos: BrowserContext[] = [];
+
+  beforeAll(async () => {
+    browser = await chromium.launch({
+      executablePath: CHROMIUM as string,
+      args: ['--no-sandbox'],
+    });
+  });
+  afterAll(async () => {
+    await browser?.close();
+  });
+  afterEach(async () => {
+    for (const c of contextos.splice(0)) await c.close();
+    await servidor?.close();
+  });
+
+  async function subir(): Promise<string> {
+    const app = aplicacaoDeTeste(
+      [
+        new ProviderFalso({
+          nome: 'falso',
+          porNumero: async (n) => umProcesso({ numero: NumeroCNJ.criar(n) }),
+        }),
+      ],
+      { equipe: { habilitada: true } },
+    );
+    const config = carregarConfig({
+      PROCESSOVIVO_PROVIDER_CHAIN: 'mock-crawler-tjsp',
+      LOG_LEVEL: 'silent',
+      CACHE_ENABLED: 'false',
+      COOKIE_SECURE: 'false',
+      PROCESSOVIVO_API_KEYS: 'chave-de-teste-1234567890',
+    } as NodeJS.ProcessEnv);
+    servidor = construirServidor(app, config);
+    await servidor.listen({ host: '127.0.0.1', port: 0 });
+    const addr = servidor.server.address();
+    url = `http://127.0.0.1:${typeof addr === 'object' && addr ? addr.port : 0}`;
+
+    const conta = await servidor.inject({
+      method: 'POST',
+      url: '/v1/contas',
+      payload: {
+        nome: 'Advogada Titular',
+        email: 'titular@escritorio.test',
+        senha: SENHA,
+      },
+    });
+    const bruto = conta.headers['set-cookie'];
+    const cookie = String(Array.isArray(bruto) ? bruto[0] : bruto).split(';')[0] ?? '';
+    for (const numero of [PROCESSO_A, PROCESSO_B]) {
+      await servidor.inject({
+        method: 'POST',
+        url: '/v1/acompanhamentos',
+        headers: { cookie },
+        payload: { numero },
+      });
+    }
+    return cookie;
+  }
+
+  async function pagina(
+    cookie: string | undefined,
+    largura = 1280,
+    escuro = false,
+  ): Promise<Page> {
+    const ctx = await browser.newContext({
+      viewport: { width: largura, height: 900 },
+      colorScheme: escuro ? 'dark' : 'light',
+    });
+    contextos.push(ctx);
+    if (cookie) {
+      const [nome, valor] = cookie.split('=') as [string, string];
+      await ctx.addCookies([{ name: nome, value: valor, url }]);
+    }
+    const page = await ctx.newPage();
+    page.setDefaultTimeout(15_000);
+    page.on('pageerror', (e) => {
+      throw e;
+    });
+    return page;
+  }
+
+  async function axe(page: Page, seletor: string): Promise<string[]> {
+    // O mouse que clicou fica em cima do botão redesenhado: o hover não é o estado em repouso.
+    await page.mouse.move(0, 0);
+    await page.addScriptTag({ content: AxeBuilder.source });
+    const r = await page.evaluate(
+      (q) =>
+        (window as unknown as AxeNaPagina).axe.run(document.querySelector(q) as Element, {
+          runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa'] },
+        }),
+      seletor,
+    );
+    return r.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target).join(' ')}`);
+  }
+
+  const sobreRodagem = (page: Page) =>
+    page.evaluate(() => document.documentElement.scrollWidth > innerWidth);
+
+  /** O titular convida pela tela e devolve o link que a tela mostrou. */
+  async function convidarPelaTela(page: Page): Promise<string> {
+    await page.goto(`${url}/#/conta`);
+    await esperarConsolePronto(page);
+    await page.locator('#eq-email').fill('estagiario@escritorio.test');
+    await page.locator('#eq-convidar').click();
+    const link = await page.locator('#eq-link-txt').inputValue();
+    expect(link).toContain('?convite=');
+    return link;
+  }
+
+  it('titular convida, estagiário aceita e vê só o processo escolhido', async () => {
+    const cookie = await subir();
+    const titular = await pagina(cookie);
+    const link = await convidarPelaTela(titular);
+    expect(await titular.locator('#eq-cartao').innerText()).toContain(
+      'estagiario@escritorio.test',
+    );
+
+    // O estagiário abre o link: o token sai da barra e a tela de aceite aparece.
+    const est = await pagina(undefined);
+    await est.goto(link.replace(/^https?:\/\/[^/]+/, url));
+    await est.locator('#eq-c-nome').waitFor();
+    expect(est.url()).not.toContain('convite=');
+    await est.locator('#eq-c-nome').fill('Estagiário Um');
+    await est.locator('#eq-c-senha').fill(SENHA);
+    await est.locator('#eq-c-aceitar').click();
+    await est.waitForFunction(() => !document.getElementById('eq-convite'));
+    await esperarConsolePronto(est);
+
+    // O titular escolhe o processo A.
+    await titular.reload();
+    await esperarConsolePronto(titular);
+    await titular.locator('[data-eq="processos"]').click();
+    await titular.locator('#eq-lista input').first().waitFor();
+    const caixas = titular.locator('#eq-lista input');
+    expect(await caixas.count()).toBe(2);
+    await titular
+      .locator(`#eq-lista input[value="${PROCESSO_A.replace(/\D/g, '')}"]`)
+      .check();
+    await titular.locator('#eq-salvar').click();
+    await titular.waitForFunction(() =>
+      (document.getElementById('eq-cartao')?.textContent ?? '').includes('1 processo'),
+    );
+
+    // O estagiário recarrega: modo estagiário, faixa, só o processo A.
+    await est.goto(`${url}/#/processos`);
+    await esperarConsolePronto(est);
+    await est.waitForFunction(() =>
+      document.documentElement.classList.contains('pv-membro'),
+    );
+    await est.locator('#eq-faixa').waitFor();
+    expect(await est.locator('#eq-faixa').innerText()).toContain('Advogada Titular');
+    for (const id of [
+      '#nav-custos',
+      '#nav-calendario',
+      '#nav-credenciais',
+      '#nav-buscar',
+    ]) {
+      expect(await est.locator(id).isVisible(), id).toBe(false);
+    }
+    await est.waitForFunction(
+      (a) => (document.getElementById('conteudo')?.textContent ?? '').includes(a),
+      PROCESSO_A,
+    );
+    expect(await est.locator('#conteudo').innerText()).not.toContain(PROCESSO_B);
+  });
+
+  it('acessibilidade e largura: tela de aceite e cartão da equipe, claro e escuro', async () => {
+    const cookie = await subir();
+    for (const escuro of [false, true]) {
+      for (const largura of [390, 1280]) {
+        const titular = await pagina(cookie, largura, escuro);
+        const link = await convidarPelaTela(titular);
+        expect(await axe(titular, '#eq-cartao'), `cartão ${largura} ${escuro}`).toEqual(
+          [],
+        );
+        expect(await sobreRodagem(titular)).toBe(false);
+
+        const est = await pagina(undefined, largura, escuro);
+        await est.goto(link.replace(/^https?:\/\/[^/]+/, url));
+        await est.locator('#eq-c-nome').waitFor();
+        expect(await axe(est, '#eq-convite'), `aceite ${largura} ${escuro}`).toEqual([]);
+        expect(await sobreRodagem(est)).toBe(false);
+      }
+    }
+  });
+
+  it('link inválido diz que o convite não vale mais', async () => {
+    await subir();
+    const est = await pagina(undefined);
+    await est.goto(`${url}/?convite=${'x'.repeat(43)}`);
+    await est.locator('#eq-convite-sair').waitFor();
+    expect(await est.locator('#eq-convite').innerText()).toContain('não vale mais');
+  });
+});

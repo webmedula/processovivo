@@ -26,6 +26,7 @@ import { ESTILOS_PARTES, SCRIPT_PARTES } from './partesDoProcesso.js';
 import { SCRIPT_NAVEGACAO } from './navegacao.js';
 import { SCRIPT_APLICATIVO } from './aplicativo.js';
 import { ESTILOS_INSTALAR, SCRIPT_INSTALAR } from './instalarAplicativo.js';
+import { ESTILOS_EQUIPE, SCRIPT_EQUIPE } from './equipe.js';
 
 /**
  * Ícones da navegação: traço, sem preenchimento, na cor do texto
@@ -101,7 +102,7 @@ export function paginaConsole(versao: string): string {
 <link rel="manifest" href="/manifest.webmanifest">
 <meta name="apple-mobile-web-app-title" content="Processo Vivo">
 <script>${SCRIPT_TEMA}</script>
-<style>${ESTILOS}${ESTILOS_MENU}${ESTILOS_PASTA}${ESTILOS_CALENDARIO}${ESTILOS_ATUALIZACOES}${ESTILOS_PROVIDENCIA}${ESTILOS_POLEGARES}${ESTILOS_ANALISE_IA}${ESTILOS_RESUMO_IA}${ESTILOS_ANALISE_PECA_IA}${ESTILOS_ANALISE_PROCESSO_IA}${ESTILOS_DRIVE}${ESTILOS_CUSTOS}${ESTILOS_CUSTOS_CLIENTE}${ESTILOS_PAGAMENTO}${ESTILOS_VERIFICACAO}${ESTILOS_SEM_VERIFICACAO}${ESTILOS_LOGIN_GOOGLE}${ESTILOS_INSTALAR}${ESTILOS_PARTES}</style>
+<style>${ESTILOS}${ESTILOS_MENU}${ESTILOS_PASTA}${ESTILOS_CALENDARIO}${ESTILOS_ATUALIZACOES}${ESTILOS_PROVIDENCIA}${ESTILOS_POLEGARES}${ESTILOS_ANALISE_IA}${ESTILOS_RESUMO_IA}${ESTILOS_ANALISE_PECA_IA}${ESTILOS_ANALISE_PROCESSO_IA}${ESTILOS_DRIVE}${ESTILOS_CUSTOS}${ESTILOS_CUSTOS_CLIENTE}${ESTILOS_PAGAMENTO}${ESTILOS_VERIFICACAO}${ESTILOS_SEM_VERIFICACAO}${ESTILOS_LOGIN_GOOGLE}${ESTILOS_INSTALAR}${ESTILOS_EQUIPE}${ESTILOS_PARTES}</style>
 </head>
 <body>
 
@@ -164,6 +165,7 @@ export function paginaConsole(versao: string): string {
 <script>${SCRIPT_NAVEGACAO}</script>
 <script>${SCRIPT_APLICATIVO}</script>
 <script>${SCRIPT_INSTALAR}</script>
+<script>${SCRIPT_EQUIPE}</script>
 </body>
 </html>`;
 }

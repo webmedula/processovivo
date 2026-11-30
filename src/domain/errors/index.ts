@@ -1515,3 +1515,58 @@ export class LoginGoogleRecusadoError extends DomainError {
     super(mensagem);
   }
 }
+
+/**
+ * A equipe do escritório recusou o pedido (v0.74.0). Nada foi gravado; a mensagem é nossa e
+ * nunca repete e-mail, token ou número recebido.
+ *
+ * - `indisponivel`: a equipe está desligada neste servidor (404);
+ * - `somente_o_titular`: só o advogado titular (sessão de conta, não estagiário nem chave de
+ *   API) gerencia a equipe (403);
+ * - `email_invalido` (400) / `email_ja_tem_conta` (409; o estagiário precisa de um e-mail que
+ *   ainda não tenha conta) / `email_do_titular` (400);
+ * - `limite_de_membros` / `limite_de_convites` (422);
+ * - `convite_invalido`: link inexistente, vencido, cancelado ou já usado — a MESMA resposta
+ *   nos quatro casos (400);
+ * - `membro_desconhecido`: não é estagiário ativo deste escritório (404);
+ * - `processo_fora_da_carteira`: atribuir processo que o escritório não acompanha (400);
+ * - `acesso_encerrado`: o titular encerrou o acesso deste estagiário (403).
+ */
+export type MotivoDeEquipeRecusada =
+  | 'indisponivel'
+  | 'somente_o_titular'
+  | 'email_invalido'
+  | 'email_ja_tem_conta'
+  | 'email_do_titular'
+  | 'limite_de_membros'
+  | 'limite_de_convites'
+  | 'convite_invalido'
+  | 'membro_desconhecido'
+  | 'processo_fora_da_carteira'
+  | 'acesso_encerrado';
+
+export class EquipeRecusadaError extends DomainError {
+  readonly codigo = 'EQUIPE_RECUSADA';
+
+  constructor(
+    readonly motivo: MotivoDeEquipeRecusada,
+    mensagem: string,
+  ) {
+    super(mensagem);
+  }
+}
+
+/**
+ * O estagiário pediu algo fora do que lhe cabe (v0.74.0): uma tela que não está na lista
+ * fechada dele, ou um processo que não foi atribuído a ele. 403 com a MESMA resposta nos dois
+ * casos — dizer "esse processo existe, mas não é seu" contaria o que há na carteira do titular.
+ */
+export class AcessoDeMembroNegadoError extends DomainError {
+  readonly codigo = 'ACESSO_DE_MEMBRO_NEGADO';
+
+  constructor() {
+    super(
+      'Este conteúdo não está liberado para o seu acesso. Fale com o advogado responsável.',
+    );
+  }
+}

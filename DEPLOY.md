@@ -1610,3 +1610,34 @@ Para conferir depois do Deploy:
 O worker não guarda dado nenhum no aparelho. Para desfazer num aparelho: desinstale o app (o login no navegador continua).
 
 **v0.70.1:** a tela de entrada mostra "Instalar o aplicativo" abaixo do formulário; depois de entrar, o menu lateral mostra "Instalar aplicativo" (acima de "Tema") e o celular mostra um aviso embaixo. No Android o botão abre a janela de instalação do Chrome; no iPhone, o passo a passo. Depois de instalado, os dois somem. Nada a configurar.
+
+## Equipe do escritório: estagiários com processos atribuídos (v0.74.0)
+
+Desligada por padrão. **Antes de ligar, publique a Política de Privacidade v1.8** (o titular passa a
+compartilhar dados de processos com as pessoas que convidar).
+
+### Ligar
+
+No Easypanel (aba Environment), acrescente e faça o deploy:
+
+```text
+PROCESSOVIVO_EQUIPE_HABILITADA=true
+```
+
+O e-mail do convite só sai com SMTP de verdade (o mesmo da recuperação de senha); sem ele, o link
+aparece na tela do advogado para ele copiar e mandar.
+
+### O que conferir depois do deploy
+
+1. Em "Minha conta" aparece o cartão **Equipe**. Convide um e-mail seu que ainda não tenha conta.
+2. Abra o link numa aba anônima, crie nome e senha: entra direto, com a faixa "Escritório de …".
+3. No cartão Equipe, "Escolher processos", marque um e salve. Na aba anônima, recarregue: só esse
+   processo aparece, e o menu não tem Calendário, Custos, Buscar, Vigilância nem Meus acessos.
+4. "Encerrar acesso": a aba anônima cai para a entrada e o login dela é recusado.
+
+### Desligar
+
+Volte `PROCESSOVIVO_EQUIPE_HABILITADA=false` e faça o deploy: o cartão some e os convites param.
+**Quem já é estagiário continua entrando no escritório** com os processos atribuídos (para não cair
+numa conta vazia); para tirar alguém, encerre o acesso antes de desligar.
+

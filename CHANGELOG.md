@@ -9,7 +9,7 @@ na raiz do projeto, ou o campo `versao` na resposta de `GET /health`.
 
 ---
 
-## [0.73.0] — 2026-11-28
+## [0.75.0] — 2026-11-30
 
 **As partes do processo passam a vir dos autos do tribunal, e não só do Diário.** Um cumprimento de sentença no TJGO aparecia só com o exequente (quem foi intimado na publicação), sem o executado nem o outro exequente. A causa: sem o DataJud (que não indexa partes), a tela montava as partes com os DESTINATÁRIOS das intimações do DJEN. A consulta ao tribunal que já trazia as peças (MNI, com o acesso do advogado) também traz o cabeçalho com todas as partes, e era jogado fora.
 
@@ -17,6 +17,19 @@ na raiz do projeto, ou o campo `versao` na resposta de `GET /health`.
 - **Cartão "Partes"** (`ui/partesDoProcesso.ts`): com o tribunal, as partes dos autos, com a frase "Conforme os autos no tribunal."; sem ele, as do Diário, com o aviso de que aparecem só as partes intimadas e a lista pode estar incompleta. A OAB só aparece quando a inscrição do tribunal é lida sem ambiguidade.
 - **Coluna "Partes" de Meus processos e de Atualizações:** quando a conta já carregou as peças do processo, mostra a lista dos autos (com o executado); até lá, as partes do Diário, como antes. A lista fica guardada na tabela nova `partes_do_tribunal` (migração aditiva, sem retrocarga, por conta: só nome, polo, tipo e advogados, nunca CPF/CNPJ nem endereço). `GET /v1/acompanhamentos`, `GET /v1/novidades` e as rotas de "cumprido" passam a preferir essa lista; processo em segredo de justiça e leitura que falha ficam com as do Diário. Resposta do tribunal sem cabeçalho não apaga a lista guardada; processo que o tribunal declara sob sigilo a remove. Outra conta que acompanha o mesmo processo continua vendo as do Diário até carregar as peças com o próprio acesso.
 - **Não mudou:** o retrato gravado (as partes dos autos não entram nele), o e-mail, a busca por parte e a busca por OAB (continuam com as partes do Diário); nenhuma consulta nova ao tribunal.
+
+## [0.74.0] — 2026-11-29
+
+**Equipe do escritório: o advogado convida estagiários e escolhe os processos que cada um acompanha.** Pedido de clientes (escritórios com muitos processos). Desligado por padrão (`PROCESSOVIVO_EQUIPE_HABILITADA=false`); **ligar só com a Política de Privacidade v1.8 publicada** (quem convida passa a compartilhar dados dos processos com outra pessoa). Migração só aditiva, sem dependência nova. A cobrança por estagiário (cerca de R$ 50 por mês, editável no /admin) fica para a próxima versão.
+
+- **Convite por e-mail** em "Minha conta" → cartão **Equipe**: o link (`/?convite=…`) vale uma vez, por 7 dias, e também aparece na tela para copiar. O banco guarda só o hash do token. O estagiário cria nome e senha e já entra; a conta dele não ganha teste nem carteira própria.
+- **O estagiário vê só os processos atribuídos**: Atualizações, Meus processos, a tela do processo, peças, Pasta digital, leitor e as IAs, pelo acesso do advogado ao tribunal, **sem nunca ver a senha**. Pode marcar "cumprido".
+- **Trava no servidor, por lista fechada** (`plugins/acessoDoMembro.ts`): toda rota que não está na lista é negada (403), inclusive rota criada amanhã. Calendário, custos, cobrança, credenciais do tribunal, Drive, vigilância por OAB, acompanhar/deixar de acompanhar e a própria equipe ficam só com o titular. As listas do escritório são cortadas na rota para os processos do estagiário. A tela esconde o que daria 403 e mostra de qual escritório ele é.
+- **E-mail de atualizações para os dois**: o titular recebe o de sempre; cada estagiário recebe o mesmo formato só com os processos dele (e também o aviso de "sem verificar").
+- **Encerrar o acesso** derruba as sessões do estagiário na hora, apaga as atribuições e recusa o login seguinte (`acesso_encerrado`). Uma conta de outro escritório nunca lê nem altera a equipe alheia (404).
+- **Limites e IA**: no máximo 20 pessoas e 20 convites pendentes por escritório. O estagiário usa os limites de IA da conta do escritório (as análises dele contam no mesmo teto do dia). O registro de acesso do Marco Civil grava a conta do próprio estagiário.
+- **Dados:** tabelas novas `membros_equipe`, `convites_equipe` e `atribuicoes_equipe`. Rotas novas em `/v1/equipe/*` (convite e aceite públicos, com o token no corpo e nunca na URL do servidor).
+
 ## [0.72.0] — 2026-11-28
 
 **As Atualizações passam a mostrar o que está no Projudi antes de sair no Diário.** Até aqui a verificação automática (a cada 12 horas) lia só o DataJud, que atualiza com atraso, e o Diário, que só traz o que foi publicado; o Projudi só era lido ao abrir o processo, e o que ele mostrava ficava na tela. Agora, para as contas que cadastraram o acesso ao tribunal (hoje, TJGO), a varredura lê também o Projudi. Migração só aditiva, sem dependência nova; variável nova `SYNC_PROJUDI_HABILITADO`, ligada por padrão (decisão do dono, 28/11/2026).

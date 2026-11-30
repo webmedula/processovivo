@@ -25,6 +25,17 @@ export interface OpcoesServicoNotificacao {
   /** Intervalo mínimo entre dois alertas de silêncio para o mesmo workspace. */
   readonly horasEntreAlertas?: number;
   readonly agora?: () => Date;
+  /**
+   * Estagiários do escritório (v0.74.0): cada um recebe o mesmo aviso, só com os processos
+   * atribuídos a ele. O titular continua recebendo tudo.
+   */
+  readonly equipe?: {
+    destinatarios(
+      workspace: string,
+    ): Promise<
+      ReadonlyArray<{ readonly email: string; readonly numeros: ReadonlySet<string> }>
+    >;
+  };
 }
 
 /**
@@ -53,6 +64,7 @@ export class ServicoNotificacao {
   private readonly horasAteAlertar: number;
   private readonly horasEntreAlertas: number;
   private readonly agora: () => Date;
+  private readonly equipe: OpcoesServicoNotificacao['equipe'];
 
   constructor(opcoes: OpcoesServicoNotificacao) {
     this.prefs = opcoes.preferencias;
@@ -63,6 +75,7 @@ export class ServicoNotificacao {
     this.horasAteAlertar = opcoes.horasAteAlertar ?? 26;
     this.horasEntreAlertas = opcoes.horasEntreAlertas ?? 12;
     this.agora = opcoes.agora ?? ((): Date => new Date());
+    this.equipe = opcoes.equipe;
   }
 
   /** Registra que uma varredura terminou bem. É o que arma a prova de vida. */
@@ -93,10 +106,16 @@ export class ServicoNotificacao {
       const email = pref.email;
       if (!email) continue;
 
+      const membros = await this.membrosDe(pref.workspace);
+
       if (cego && ultimaOk && this.podeAlertar(pref.ultimoAlertaEm, agora)) {
         if (await this.notificador.enviar(this.montarAlerta(email, ultimaOk, agora))) {
           await this.prefs.registrarAlerta(pref.workspace, agora);
           alertas++;
+          // O estagiário também deixa de conferir à mão: o aviso de silêncio é dele também.
+          for (const m of membros) {
+            await this.notificador.enviar(this.montarAlerta(m.email, ultimaOk, agora));
+          }
         }
         // O alerta não impede o resumo: se houver novidade antiga não lida, ela
         // continua valendo. São informações diferentes.
@@ -115,17 +134,50 @@ export class ServicoNotificacao {
       });
       if (novidades.length === 0) continue;
 
-      if (await this.notificador.enviar(await this.montarResumo(pref.workspace, email, novidades))) {
+      if (
+        await this.notificador.enviar(
+          await this.montarResumo(pref.workspace, email, novidades),
+        )
+      ) {
         await this.prefs.registrarEnvio(pref.workspace, agora);
         enviados++;
         this.log.info('resumo enviado', {
           workspace: pref.workspace,
           novidades: novidades.length,
         });
+        // Mesmo ciclo, mesma janela (`ultimoEnvioEm` do escritório): o estagiário recebe só
+        // os processos dele, e só quando o do titular saiu — senão, no próximo ciclo, o titular
+        // receberia de novo e o estagiário também.
+        for (const m of membros) {
+          const deles = novidades.filter((n) => m.numeros.has(n.numero));
+          if (deles.length === 0) continue;
+          if (
+            await this.notificador.enviar(
+              await this.montarResumo(pref.workspace, m.email, deles),
+            )
+          ) {
+            enviados++;
+          }
+        }
       }
     }
 
     return { enviados, alertas };
+  }
+
+  /** Falha ao ler a equipe não pode calar o aviso do titular: sem estagiários, segue. */
+  private async membrosDe(
+    workspace: string,
+  ): Promise<
+    ReadonlyArray<{ readonly email: string; readonly numeros: ReadonlySet<string> }>
+  > {
+    if (!this.equipe) return [];
+    try {
+      return await this.equipe.destinatarios(workspace);
+    } catch {
+      this.log.warn('equipe não lida para o aviso', { workspace });
+      return [];
+    }
   }
 
   private podeAlertar(ultimo: Date | undefined, agora: Date): boolean {
