@@ -1,5 +1,10 @@
 import type { DatabaseSync } from 'node:sqlite';
-import type { ConviteDaEquipe, MembroDaEquipe } from '../../../domain/entities/Equipe.js';
+import type {
+  AreaDoMembro,
+  ConviteDaEquipe,
+  MembroDaEquipe,
+} from '../../../domain/entities/Equipe.js';
+import { lerAreasDoMembro } from '../../../domain/entities/Equipe.js';
 import type {
   RepositorioEquipe,
   VinculoDeMembro,
@@ -19,6 +24,7 @@ interface LinhaMembro {
   email: string;
   criado_em: string;
   processos: number;
+  areas: string | null;
 }
 
 /**
@@ -130,14 +136,21 @@ export class RepositorioEquipeSqlite implements RepositorioEquipe {
   async vinculoDe(usuarioId: string): Promise<VinculoDeMembro | undefined> {
     const l = this.db
       .prepare(
-        'SELECT workspace, criado_em, encerrado_em FROM membros_equipe WHERE usuario_id = ?',
+        'SELECT workspace, criado_em, encerrado_em, areas FROM membros_equipe WHERE usuario_id = ?',
       )
       .get(usuarioId) as unknown as
-      { workspace: string; criado_em: string; encerrado_em: string | null } | undefined;
+      | {
+          workspace: string;
+          criado_em: string;
+          encerrado_em: string | null;
+          areas: string | null;
+        }
+      | undefined;
     if (!l) return undefined;
     return {
       workspace: l.workspace,
       desde: new Date(l.criado_em),
+      areas: lerAreasDoMembro(l.areas),
       ...(l.encerrado_em ? { encerradoEm: new Date(l.encerrado_em) } : {}),
     };
   }
@@ -145,7 +158,7 @@ export class RepositorioEquipeSqlite implements RepositorioEquipe {
   async membrosAtivos(workspace: string): Promise<MembroDaEquipe[]> {
     const linhas = this.db
       .prepare(
-        `SELECT m.usuario_id, u.nome, u.email, m.criado_em,
+        `SELECT m.usuario_id, u.nome, u.email, m.criado_em, m.areas,
                 (SELECT COUNT(*) FROM atribuicoes_equipe a
                   WHERE a.workspace = m.workspace AND a.usuario_id = m.usuario_id) AS processos
            FROM membros_equipe m JOIN usuarios u ON u.id = m.usuario_id
@@ -159,6 +172,7 @@ export class RepositorioEquipeSqlite implements RepositorioEquipe {
       email: l.email,
       desde: new Date(l.criado_em),
       processos: Number(l.processos),
+      areas: lerAreasDoMembro(l.areas),
     }));
   }
 
@@ -180,7 +194,7 @@ export class RepositorioEquipeSqlite implements RepositorioEquipe {
     try {
       const r = this.db
         .prepare(
-          `UPDATE membros_equipe SET encerrado_em = ?
+          `UPDATE membros_equipe SET encerrado_em = ?, areas = ''
             WHERE workspace = ? AND usuario_id = ? AND encerrado_em IS NULL`,
         )
         .run(agora.toISOString(), workspace, usuarioId);
@@ -197,6 +211,21 @@ export class RepositorioEquipeSqlite implements RepositorioEquipe {
       this.db.exec('ROLLBACK');
       throw e;
     }
+  }
+
+  async definirAreas(
+    workspace: string,
+    usuarioId: string,
+    areas: readonly AreaDoMembro[],
+  ): Promise<boolean> {
+    // Só membro ATIVO deste workspace: o titular de outro escritório não acha a linha.
+    const r = this.db
+      .prepare(
+        `UPDATE membros_equipe SET areas = ?
+          WHERE workspace = ? AND usuario_id = ? AND encerrado_em IS NULL`,
+      )
+      .run(areas.join(','), workspace, usuarioId);
+    return Number(r.changes) > 0;
   }
 
   async atribuir(

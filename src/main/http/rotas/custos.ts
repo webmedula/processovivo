@@ -44,11 +44,14 @@ import type {
   DetalheDoCliente,
   ProcessoDoCliente,
 } from '../../../application/services/ServicoCustosPorCliente.js';
+import type { EntidadeDoHistorico } from '../../../domain/entities/HistoricoDeCustos.js';
 import {
   CustoInvalidoError,
+  CustoNaoEncontradoError,
   OperacaoNaoSuportadaError,
   WorkspaceNaoResolvidoError,
 } from '../../../domain/errors/index.js';
+import { numerosDoMembro } from '../plugins/acessoDoMembro.js';
 
 /** Escritas por minuto, por conta/chave. Folgado para uso humano; barra script em laço. */
 export const LIMITE_ESCRITAS_DE_CUSTOS_POR_MINUTO = 90;
@@ -165,8 +168,14 @@ export function rotasDeCustos(
   porCliente?: ServicoCustosPorCliente,
 ): FastifyPluginAsync {
   return async (servidor) => {
+    /**
+     * `registro`: a rota mexe num lançamento ou recebimento pelo id. Para o membro da equipe
+     * (v0.76.0) o registro tem de ser de um processo atribuído a ele; de outro processo é o MESMO
+     * 404 de "não existe" — para ele, o resto do escritório não existe.
+     */
     async function preparar(
       req: FastifyRequest,
+      registro?: readonly [EntidadeDoHistorico, string],
     ): Promise<{ ws: string; custos: ServicoCustos }> {
       const ws = workspaceDe(req);
       await assinaturas?.exigir(ws, 'custosDoProcesso');
@@ -176,6 +185,12 @@ export function rotasDeCustos(
           'custos',
           'o centro de custos não está montado',
         );
+      }
+      const somente = numerosDoMembro(req);
+      if (somente && registro) {
+        const numero = await servico.numeroDoRegistro(ws, registro[0], registro[1]);
+        if (numero === undefined || !somente.has(numero))
+          throw new CustoNaoEncontradoError();
       }
       return { ws, custos: servico };
     }
@@ -235,7 +250,7 @@ export function rotasDeCustos(
       '/v1/custos/:id',
       escrita,
       async (req, resposta) => {
-        const { ws, custos } = await preparar(req);
+        const { ws, custos } = await preparar(req, ['lancamento', req.params.id]);
         const c = corpoAlterar.parse(req.body ?? {});
         const custo = await custos.alterar(ws, req.params.id, {
           ...(c.data !== undefined ? { data: c.data } : {}),
@@ -255,7 +270,7 @@ export function rotasDeCustos(
       '/v1/custos/:id/cancelamento',
       escrita,
       async (req, resposta) => {
-        const { ws, custos } = await preparar(req);
+        const { ws, custos } = await preparar(req, ['lancamento', req.params.id]);
         const c = corpoCancelar.parse(req.body ?? {});
         void resposta.header('Cache-Control', 'no-store');
         return paraJson(await custos.cancelar(ws, req.params.id, c.motivo));
@@ -266,7 +281,7 @@ export function rotasDeCustos(
       '/v1/custos/:id/cancelamento',
       escrita,
       async (req, resposta) => {
-        const { ws, custos } = await preparar(req);
+        const { ws, custos } = await preparar(req, ['lancamento', req.params.id]);
         void resposta.header('Cache-Control', 'no-store');
         return paraJson(await custos.reativar(ws, req.params.id));
       },
@@ -275,7 +290,7 @@ export function rotasDeCustos(
     servidor.get<{ Params: { id: string } }>(
       '/v1/custos/:id/historico',
       async (req, resposta) => {
-        const { ws, custos } = await preparar(req);
+        const { ws, custos } = await preparar(req, ['lancamento', req.params.id]);
         void resposta.header('Cache-Control', 'no-store');
         return {
           eventos: (await custos.historico(ws, 'lancamento', req.params.id)).map(
@@ -301,7 +316,7 @@ export function rotasDeCustos(
       '/v1/recebimentos/:id',
       escrita,
       async (req, resposta) => {
-        const { ws, custos } = await preparar(req);
+        const { ws, custos } = await preparar(req, ['recebimento', req.params.id]);
         const c = corpoAlterarRecebimento.parse(req.body ?? {});
         void resposta.header('Cache-Control', 'no-store');
         return recebimentoParaJson(
@@ -318,7 +333,7 @@ export function rotasDeCustos(
       '/v1/recebimentos/:id/cancelamento',
       escrita,
       async (req, resposta) => {
-        const { ws, custos } = await preparar(req);
+        const { ws, custos } = await preparar(req, ['recebimento', req.params.id]);
         const c = corpoCancelar.parse(req.body ?? {});
         void resposta.header('Cache-Control', 'no-store');
         return recebimentoParaJson(
@@ -331,7 +346,7 @@ export function rotasDeCustos(
       '/v1/recebimentos/:id/cancelamento',
       escrita,
       async (req, resposta) => {
-        const { ws, custos } = await preparar(req);
+        const { ws, custos } = await preparar(req, ['recebimento', req.params.id]);
         void resposta.header('Cache-Control', 'no-store');
         return recebimentoParaJson(await custos.reativarRecebimento(ws, req.params.id));
       },
@@ -340,7 +355,7 @@ export function rotasDeCustos(
     servidor.get<{ Params: { id: string } }>(
       '/v1/recebimentos/:id/historico',
       async (req, resposta) => {
-        const { ws, custos } = await preparar(req);
+        const { ws, custos } = await preparar(req, ['recebimento', req.params.id]);
         void resposta.header('Cache-Control', 'no-store');
         return {
           eventos: (await custos.historico(ws, 'recebimento', req.params.id)).map(
@@ -402,7 +417,7 @@ export function rotasDeCustos(
           },
         },
         async (req, resposta) => {
-          const { ws, custos } = await preparar(req);
+          const { ws, custos } = await preparar(req, ['lancamento', req.params.id]);
           const corpo: unknown = req.body;
           const conteudo = Buffer.isBuffer(corpo)
             ? new Uint8Array(corpo.buffer, corpo.byteOffset, corpo.length)
@@ -423,7 +438,7 @@ export function rotasDeCustos(
       '/v1/custos/:id/comprovantes/:comprovanteId',
       escrita,
       async (req, resposta) => {
-        const { ws, custos } = await preparar(req);
+        const { ws, custos } = await preparar(req, ['lancamento', req.params.id]);
         await custos.removerComprovante(ws, req.params.id, req.params.comprovanteId);
         void resposta.header('Cache-Control', 'no-store');
         return { removido: true, arquivoContinuaNoDrive: true };
@@ -441,7 +456,18 @@ export function rotasDeCustos(
       }
       return porCliente;
     }
-    const filtroDe = (q: z.infer<typeof consultaClientes>): FiltroPorCliente => ({
+    const somenteDoMembro = (
+      req: FastifyRequest,
+    ): { somenteDosProcessos?: ReadonlySet<string> } => {
+      const n = numerosDoMembro(req);
+      return n ? { somenteDosProcessos: n } : {};
+    };
+    // Membro da equipe (v0.76.0): a visão por cliente, o PDF e o CSV só com os processos dele.
+    const filtroDe = (
+      q: z.infer<typeof consultaClientes>,
+      req: FastifyRequest,
+    ): FiltroPorCliente => ({
+      ...somenteDoMembro(req),
       ...(q.de ? { de: q.de } : {}),
       ...(q.ate ? { ate: q.ate } : {}),
       ...(q.cliente ? { cliente: q.cliente } : {}),
@@ -451,7 +477,7 @@ export function rotasDeCustos(
     servidor.get('/v1/custos/clientes', async (req, resposta) => {
       const { ws } = await preparar(req);
       const q = consultaClientes.parse(req.query ?? {});
-      const r = await aCliente().listar(ws, filtroDe(q));
+      const r = await aCliente().listar(ws, filtroDe(q, req));
       void resposta.header('Cache-Control', 'no-store');
       return {
         clientes: r.clientes.map(clienteParaJson),
@@ -465,7 +491,7 @@ export function rotasDeCustos(
       const { ws } = await preparar(req);
       const q = consultaClientes.parse(req.query ?? {});
       if (!q.cliente) throw new CustoInvalidoError('Informe o cliente.');
-      const r = await aCliente().detalhar(ws, q.cliente, filtroDe(q));
+      const r = await aCliente().detalhar(ws, q.cliente, filtroDe(q, req));
       void resposta.header('Cache-Control', 'no-store');
       return detalheParaJson(r);
     });
@@ -483,7 +509,7 @@ export function rotasDeCustos(
         const { pdf, nomeDoArquivo } = await aCliente().gerarPrestacaoDoCliente(
           ws,
           q.cliente,
-          filtroDe(q),
+          filtroDe(q, req),
           u
             ? {
                 nome: u.nome,
@@ -520,6 +546,7 @@ export function rotasDeCustos(
       return enviarCsv(
         resposta,
         await aCliente().gerarCsv(ws, {
+          ...somenteDoMembro(req),
           ...(q.de ? { de: q.de } : {}),
           ...(q.ate ? { ate: q.ate } : {}),
           ...(q.cliente ? { cliente: q.cliente } : {}),

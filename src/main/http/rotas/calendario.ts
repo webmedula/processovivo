@@ -16,12 +16,14 @@ import type {
 } from '../../../domain/entities/EventoDeCalendario.js';
 import { NumeroCNJ } from '../../../domain/entities/NumeroCNJ.js';
 import {
+  EventoDeCalendarioInvalidoError,
   FeedDoCalendarioNaoEncontradoError,
   OperacaoNaoSuportadaError,
   WorkspaceNaoResolvidoError,
 } from '../../../domain/errors/index.js';
 import type { FeedDoCalendario } from '../../../domain/ports/RepositorioDeEventos.js';
 import { gerarIcs } from '../../../infrastructure/calendario/ics.js';
+import { numerosDoMembro } from '../plugins/acessoDoMembro.js';
 
 /**
  * A URL pública do feed, FORA do `/v1`.
@@ -143,10 +145,12 @@ export function rotasDoCalendario(
     servidor.get('/v1/calendario/eventos', async (req) => {
       const { ws, cal } = await preparar(req);
       const q = consultaListar.parse(req.query ?? {});
+      const somente = numerosDoMembro(req);
       const { eventos, totalNoIntervalo } = await cal.listar(ws, {
         de: q.de,
         ate: q.ate,
         ...(q.estado ? { estados: q.estado } : {}),
+        ...(somente ? { somenteDosProcessos: somente } : {}),
       });
       return {
         de: q.de,
@@ -160,6 +164,14 @@ export function rotasDoCalendario(
     servidor.post('/v1/calendario/eventos', async (req, resposta) => {
       const { ws, cal } = await preparar(req);
       const c = corpoCriar.parse(req.body ?? {});
+      const somente = numerosDoMembro(req);
+      // Membro da equipe (v0.76.0): só cria evento em processo atribuído a ele. A mesma frase de
+      // "fora da carteira": para ele, o resto do escritório não existe.
+      if (somente && !somente.has(c.numeroProcesso.replace(/\D/g, ''))) {
+        throw new EventoDeCalendarioInvalidoError(
+          'O processo precisa estar na sua carteira para receber um evento.',
+        );
+      }
       const evento = await cal.criarManual(ws, {
         numeroProcesso: c.numeroProcesso,
         tipo: c.tipo,
@@ -188,7 +200,10 @@ export function rotasDoCalendario(
             ...(c.duracaoMin !== undefined ? { duracaoMin: c.duracaoMin } : {}),
             ...(c.observacao !== undefined ? { observacao: c.observacao } : {}),
           },
-          { confirmar: c.estado === 'confirmado' },
+          {
+            confirmar: c.estado === 'confirmado',
+            somenteDosProcessos: numerosDoMembro(req),
+          },
         );
         return paraJson(evento);
       },
@@ -198,7 +213,7 @@ export function rotasDoCalendario(
       '/v1/calendario/eventos/:id/descartar',
       async (req) => {
         const { ws, cal } = await preparar(req);
-        return paraJson(await cal.descartar(ws, req.params.id));
+        return paraJson(await cal.descartar(ws, req.params.id, numerosDoMembro(req)));
       },
     );
 

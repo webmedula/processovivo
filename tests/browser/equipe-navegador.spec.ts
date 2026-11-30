@@ -222,6 +222,76 @@ describe.skipIf(sem)('Equipe do escritório, no navegador', { timeout: 120_000 }
     }
   });
 
+  it('áreas: o titular libera Calendário e Custos e o menu do estagiário passa a mostrá-los', async () => {
+    const cookie = await subir();
+    const titular = await pagina(cookie);
+    const link = await convidarPelaTela(titular);
+    const est = await pagina(undefined);
+    await est.goto(link.replace(/^https?:\/\/[^/]+/, url));
+    await est.locator('#eq-c-nome').waitFor();
+    await est.locator('#eq-c-nome').fill('Estagiário Um');
+    await est.locator('#eq-c-senha').fill(SENHA);
+    await est.locator('#eq-c-aceitar').click();
+    await est.waitForFunction(() => !document.getElementById('eq-convite'));
+    await esperarConsolePronto(est);
+    await est.waitForFunction(() =>
+      document.documentElement.classList.contains('pv-membro'),
+    );
+    expect(await est.locator('#nav-calendario').isVisible()).toBe(false);
+    expect(await est.locator('#nav-custos').isVisible()).toBe(false);
+
+    await titular.reload();
+    await esperarConsolePronto(titular);
+    const caixa = titular.locator('[data-eq-area="calendario"]');
+    await caixa.waitFor();
+    expect(await caixa.isChecked()).toBe(false);
+    await caixa.check();
+    await titular.waitForFunction(() =>
+      (document.getElementById('eq-aviso')?.textContent ?? '').includes(
+        'Liberado: Calendário',
+      ),
+    );
+    await titular.locator('[data-eq-area="custos"]').check();
+    await titular.waitForFunction(() =>
+      (document.getElementById('eq-aviso')?.textContent ?? '').includes(
+        'Liberado: Custos',
+      ),
+    );
+    expect(await axe(titular, '#eq-cartao')).toEqual([]);
+    expect(await sobreRodagem(titular)).toBe(false);
+
+    // Persistiu: recarregando, as duas continuam marcadas e a terceira não.
+    await titular.reload();
+    await esperarConsolePronto(titular);
+    await titular.locator('[data-eq-area="custos"]').waitFor();
+    expect(await titular.locator('[data-eq-area="calendario"]').isChecked()).toBe(true);
+    expect(await titular.locator('[data-eq-area="custos"]').isChecked()).toBe(true);
+    expect(await titular.locator('[data-eq-area="assinatura"]').isChecked()).toBe(false);
+
+    // As caixas no celular e no escuro: contraste, nome acessível e sem rolagem lateral.
+    const celular = await pagina(cookie, 390, true);
+    await celular.goto(`${url}/#/conta`);
+    await esperarConsolePronto(celular);
+    await celular.locator('[data-eq-area="custos"]').waitFor();
+    expect(await axe(celular, '#eq-cartao')).toEqual([]);
+    expect(await sobreRodagem(celular)).toBe(false);
+
+    await est.reload();
+    await esperarConsolePronto(est);
+    await est.waitForFunction(() =>
+      document.documentElement.classList.contains('pv-area-custos'),
+    );
+    expect(await est.locator('#nav-calendario').isVisible()).toBe(true);
+    expect(await est.locator('#nav-custos').isVisible()).toBe(true);
+    expect(await est.locator('#nav-credenciais').isVisible()).toBe(false);
+
+    // O calendário abre sem o botão do feed (que mostraria o escritório inteiro).
+    await est.goto(`${url}/#/calendario`);
+    await esperarConsolePronto(est);
+    await est.waitForFunction(() => !!document.getElementById('cal-assinar'));
+    expect(await est.locator('#cal-assinar').isVisible()).toBe(false);
+  });
+
   it('link inválido diz que o convite não vale mais', async () => {
     await subir();
     const est = await pagina(undefined);

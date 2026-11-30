@@ -109,7 +109,12 @@ export function rotasDoDrive(servico: ServicoDrive | undefined): FastifyPluginAs
 
     servidor.get('/v1/drive', async (req) => {
       if (!servico) return { habilitado: false };
-      return visaoJson(await servico.visao(workspaceDe(req)));
+      const visao = visaoJson(await servico.visao(workspaceDe(req)));
+      // Membro da equipe com Custos liberado (v0.76.0) só precisa saber se dá para anexar
+      // comprovante: nada do link da pasta do escritório nem do envio de outro processo.
+      if (req.membro)
+        return { habilitado: true, plano: visao['plano'], estado: visao['estado'] };
+      return visao;
     });
 
     servidor.post('/v1/drive/conexao', async (req) => {

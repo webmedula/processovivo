@@ -29,6 +29,35 @@ export const VALIDADE_DO_CONVITE_DIAS = 7;
 /** Teto de processos que se atribuem a UM estagiário numa gravação. */
 export const LIMITE_DE_PROCESSOS_POR_MEMBRO = 2000;
 
+/**
+ * Áreas que o titular pode liberar, uma a uma, para cada membro (v0.76.0). Todas nascem
+ * FECHADAS: liberar é um ato do titular, por pessoa. A senha do tribunal e a gestão da própria
+ * equipe NÃO estão aqui, e não entram: continuam só do titular.
+ *
+ * - `calendario` e `custos` valem SÓ para os processos atribuídos ao membro (decisão do dono,
+ *   30/11/2026): o servidor corta a lista e recusa o evento ou o lançamento de outro processo.
+ *   O feed ICS e o resumo por e-mail do calendário são do escritório inteiro e ficam fora.
+ * - `assinatura` é do escritório (não tem processo): ver o plano e assinar ou cancelar a
+ *   renovação em nome do escritório.
+ */
+export const AREAS_DO_MEMBRO = ['calendario', 'custos', 'assinatura'] as const;
+export type AreaDoMembro = (typeof AREAS_DO_MEMBRO)[number];
+
+export function ehAreaDoMembro(valor: unknown): valor is AreaDoMembro {
+  return (
+    typeof valor === 'string' && (AREAS_DO_MEMBRO as readonly string[]).includes(valor)
+  );
+}
+
+/**
+ * Lê as áreas gravadas (texto separado por vírgula). O que não é área conhecida é IGNORADO:
+ * linha torta no banco nunca abre nada (falha fechada), e a ordem sai sempre a da lista.
+ */
+export function lerAreasDoMembro(texto: string | null | undefined): AreaDoMembro[] {
+  const gravadas = new Set((texto ?? '').split(',').map((a) => a.trim()));
+  return AREAS_DO_MEMBRO.filter((a) => gravadas.has(a));
+}
+
 /** Um estagiário do escritório, como o titular o vê. Sem senha, sem workspace próprio. */
 export interface MembroDaEquipe {
   readonly usuarioId: string;
@@ -37,6 +66,8 @@ export interface MembroDaEquipe {
   readonly desde: Date;
   /** Quantos processos estão atribuídos a ele agora. */
   readonly processos: number;
+  /** As áreas liberadas a ele, na ordem de `AREAS_DO_MEMBRO`. */
+  readonly areas: readonly AreaDoMembro[];
 }
 
 /** Convite ainda não aceito. O token nunca aparece aqui: só o hash dele mora no banco. */
@@ -54,4 +85,6 @@ export interface ConviteDaEquipe {
 export interface EscopoDoMembro {
   readonly workspace: string;
   readonly numeros: ReadonlySet<string>;
+  /** As áreas que o titular liberou (v0.76.0). Vazio = só os processos. */
+  readonly areas: ReadonlySet<AreaDoMembro>;
 }

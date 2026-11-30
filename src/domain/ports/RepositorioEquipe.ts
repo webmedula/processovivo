@@ -1,10 +1,16 @@
-import type { ConviteDaEquipe, MembroDaEquipe } from '../entities/Equipe.js';
+import type {
+  AreaDoMembro,
+  ConviteDaEquipe,
+  MembroDaEquipe,
+} from '../entities/Equipe.js';
 
 /** O vínculo de uma conta com um escritório. `encerradoEm` presente = não entra mais. */
 export interface VinculoDeMembro {
   readonly workspace: string;
   readonly desde: Date;
   readonly encerradoEm?: Date;
+  /** Áreas liberadas pelo titular (v0.76.0); só as conhecidas. */
+  readonly areas: readonly AreaDoMembro[];
 }
 
 /**
@@ -46,6 +52,13 @@ export interface RepositorioEquipe {
   contarMembrosAtivos(workspace: string): Promise<number>;
   /** Encerra e apaga as atribuições. `false` se não é membro ativo DESTE workspace. */
   encerrarMembro(workspace: string, usuarioId: string, agora: Date): Promise<boolean>;
+
+  /** Substitui as áreas liberadas. `false` se não é membro ativo DESTE workspace. */
+  definirAreas(
+    workspace: string,
+    usuarioId: string,
+    areas: readonly AreaDoMembro[],
+  ): Promise<boolean>;
 
   /** Substitui o conjunto de processos do membro (20 dígitos cada). */
   atribuir(

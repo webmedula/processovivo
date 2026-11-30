@@ -1,5 +1,6 @@
 import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
 import fp from 'fastify-plugin';
+import type { AreaDoMembro } from '../../../domain/entities/Equipe.js';
 import { AcessoDeMembroNegadoError } from '../../../domain/errors/index.js';
 
 /**
@@ -12,10 +13,11 @@ import { AcessoDeMembroNegadoError } from '../../../domain/errors/index.js';
  * - `processo`: o `:numero` do caminho tem de estar entre os atribuídos;
  * - `processo-na-query`: o `?numero=` tem de estar entre os atribuídos.
  *
- * **Tudo o que não está aqui é NEGADO** (403), inclusive rota criada amanhã: cobrança,
- * credenciais do tribunal, custos, calendário, Drive, vigilância, acompanhar ou deixar de
- * acompanhar, rótulo de cliente, a própria equipe. Liberar uma rota nova para o estagiário é
- * acrescentar uma linha aqui, de propósito, com teste.
+ * **Tudo o que não está aqui (nem numa área liberada, em `ROTAS_DAS_AREAS`) é NEGADO** (403),
+ * inclusive rota criada amanhã: credenciais do tribunal, Drive, vigilância, acompanhar ou deixar
+ * de acompanhar, rótulo de cliente, a própria equipe — e cobrança, custos e calendário enquanto
+ * o titular não liberar a área. Liberar uma rota nova para o estagiário é acrescentar uma linha
+ * aqui ou na área, de propósito, com teste.
  */
 export type AcessoDoMembro = 'livre' | 'filtrada' | 'processo' | 'processo-na-query';
 
@@ -83,6 +85,73 @@ export const ROTAS_DO_MEMBRO: Readonly<Record<string, AcessoDoMembro>> = Object.
   'GET /v1/leitor/estimativa': 'livre',
 });
 
+/**
+ * As rotas que só abrem quando o titular LIBEROU a área ao membro (v0.76.0). Mesma regra da
+ * lista acima: o que não está aqui continua NEGADO, e `filtrada` quer dizer que a ROTA corta a
+ * lista ou confere o registro pelos processos do membro (evento ou lançamento de outro processo
+ * = o mesmo 404 de "não existe"). Ficam de fora de propósito:
+ *
+ * - no calendário, o feed ICS e o resumo por e-mail, que mostram o escritório inteiro;
+ * - nos custos, criar ou editar subcategoria própria (é o catálogo do escritório inteiro);
+ * - sempre: credenciais do tribunal, a própria equipe, vigilância, acompanhar ou deixar de
+ *   acompanhar, rótulo de cliente e o Drive (além de ler se ele está conectado, que a tela dos
+ *   comprovantes precisa).
+ */
+export const ROTAS_DAS_AREAS: Readonly<
+  Record<AreaDoMembro, Readonly<Record<string, AcessoDoMembro>>>
+> = Object.freeze({
+  calendario: Object.freeze({
+    'GET /v1/calendario/eventos': 'filtrada',
+    'POST /v1/calendario/eventos': 'filtrada',
+    'PATCH /v1/calendario/eventos/:id': 'filtrada',
+    'POST /v1/calendario/eventos/:id/descartar': 'filtrada',
+  }),
+  custos: Object.freeze({
+    'GET /v1/processos/:numero/custos': 'processo',
+    'POST /v1/processos/:numero/custos': 'processo',
+    'GET /v1/processos/:numero/custos/totais': 'processo',
+    'GET /v1/processos/:numero/custos/lancamentos.csv': 'processo',
+    'GET /v1/processos/:numero/custos/prestacao.pdf': 'processo',
+    'POST /v1/processos/:numero/recebimentos': 'processo',
+    'PATCH /v1/custos/:id': 'filtrada',
+    'POST /v1/custos/:id/cancelamento': 'filtrada',
+    'DELETE /v1/custos/:id/cancelamento': 'filtrada',
+    'GET /v1/custos/:id/historico': 'filtrada',
+    'POST /v1/custos/:id/comprovantes': 'filtrada',
+    'DELETE /v1/custos/:id/comprovantes/:comprovanteId': 'filtrada',
+    'PATCH /v1/recebimentos/:id': 'filtrada',
+    'POST /v1/recebimentos/:id/cancelamento': 'filtrada',
+    'DELETE /v1/recebimentos/:id/cancelamento': 'filtrada',
+    'GET /v1/recebimentos/:id/historico': 'filtrada',
+    'GET /v1/custos/categorias': 'livre',
+    'GET /v1/custos/clientes': 'filtrada',
+    'GET /v1/custos/clientes/detalhe': 'filtrada',
+    'GET /v1/custos/clientes/prestacao.pdf': 'filtrada',
+    'GET /v1/custos/lancamentos.csv': 'filtrada',
+    // Só "está conectado?", para a tela dizer se dá para anexar comprovante. Sem token, sem e-mail.
+    'GET /v1/drive': 'livre',
+  }),
+  assinatura: Object.freeze({
+    'GET /v1/assinatura': 'livre',
+    'POST /v1/assinatura/checkout': 'livre',
+    'DELETE /v1/assinatura/recorrencia': 'livre',
+  }),
+});
+
+/** Como a rota trata ESTE membro: da lista base ou de uma área que ele tem liberada. */
+export function acessoDaRota(
+  chave: string,
+  areas: ReadonlySet<AreaDoMembro>,
+): AcessoDoMembro | undefined {
+  const base = ROTAS_DO_MEMBRO[chave];
+  if (base !== undefined) return base;
+  for (const area of areas) {
+    const acesso = ROTAS_DAS_AREAS[area]?.[chave];
+    if (acesso !== undefined) return acesso;
+  }
+  return undefined;
+}
+
 /** Os processos que a rota `filtrada` pode mostrar. `undefined` = titular: sem corte. */
 export function numerosDoMembro(req: FastifyRequest): ReadonlySet<string> | undefined {
   return req.membro?.numeros;
@@ -117,7 +186,7 @@ const acessoDoMembroPlugin: FastifyPluginAsync<OpcoesAcessoDoMembro> = async (
     const url = req.routeOptions.url;
     if (url === undefined) return; // 404 do Fastify: não há o que proteger.
     if (publicas.has(url)) return;
-    const acesso = ROTAS_DO_MEMBRO[chaveDaRota(req.method, url)];
+    const acesso = acessoDaRota(chaveDaRota(req.method, url), membro.areas);
     if (acesso === undefined) throw new AcessoDeMembroNegadoError();
     if (acesso === 'processo') {
       const params = req.params as Record<string, unknown>;

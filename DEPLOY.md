@@ -1635,6 +1635,13 @@ aparece na tela do advogado para ele copiar e mandar.
    processo aparece, e o menu não tem Calendário, Custos, Buscar, Vigilância nem Meus acessos.
 4. "Encerrar acesso": a aba anônima cai para a entrada e o login dela é recusado.
 
+### Áreas por pessoa (v0.76.0)
+
+Sem variável nova. No cartão **Equipe**, cada pessoa tem as caixas **Calendário**, **Custos** e
+**Assinatura e pagamento**, todas desmarcadas. Para conferir: marque **Custos** para o estagiário de
+teste e recarregue a aba anônima. O item "Custos" aparece no menu, mas só com o processo atribuído a
+ele. Desmarque e recarregue: o item some.
+
 ### Desligar
 
 Volte `PROCESSOVIVO_EQUIPE_HABILITADA=false` e faça o deploy: o cartão some e os convites param.

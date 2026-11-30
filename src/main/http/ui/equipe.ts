@@ -9,8 +9,10 @@
  *   e-mail, copiar o link (vale uma vez, 7 dias), cancelar convite, escolher os processos de cada
  *   estagiário e encerrar o acesso;
  * - **o modo estagiário**: `GET /v1/equipe/eu` diz se a sessão é de estagiário; a página ganha a
- *   classe `pv-membro`, que esconde o que ele não usa (Calendário, Custos, Buscar, Vigilância,
- *   Meus acessos, acompanhar/deixar de acompanhar) e uma faixa diz de qual escritório ele é.
+ *   classe `pv-membro`, que esconde o que ele não usa (Buscar, Vigilância, Meus acessos,
+ *   acompanhar/deixar de acompanhar) e uma faixa diz de qual escritório ele é. Calendário e
+ *   Custos só aparecem com a área liberada (v0.76.0): classes `pv-area-calendario`,
+ *   `pv-area-custos` e `pv-area-assinatura`; o feed do calendário nunca aparece para ele.
  *   **Esconder não é a trava**: o servidor nega tudo o que não está na lista fechada
  *   (`plugins/acessoDoMembro.ts`) — a tela só não oferece o que daria 403.
  *
@@ -18,10 +20,16 @@
  * passam por `esc()`. O link do convite fica só na memória da página.
  */
 export const ESTILOS_EQUIPE = `
-.pv-membro #nav-calendario,.pv-membro #nav-custos,.pv-membro #nav-buscar,
+.pv-membro:not(.pv-area-calendario) #nav-calendario,
+.pv-membro:not(.pv-area-custos) #nav-custos,.pv-membro:not(.pv-area-custos) #cust-abrir,
+.pv-membro #cal-assinar,.pv-membro #cal-feed,.pv-membro #nav-buscar,
 .pv-membro #nav-vigilancia,.pv-membro #nav-credenciais,.pv-membro #acompanhar,
 .pv-membro #parar,.pv-membro #bt-lote,.pv-membro #sincronizar,.pv-membro #ir-buscar,
 .pv-membro #ir-cred{display:none!important}
+.eq-areas{display:flex;flex-wrap:wrap;gap:6px 18px;margin:8px 0 2px;padding:0;border:0;min-width:0}
+.eq-areas legend{padding:0;font-size:12.5px;color:var(--tinta2);margin-bottom:4px}
+.eq-areas label{display:flex;gap:8px;align-items:center;min-height:32px;cursor:pointer;font-size:13.5px}
+.eq-areas input{width:18px;height:18px;margin:0;flex:none}
 .eq-faixa{margin:0 0 12px;padding:8px 12px;border-radius:var(--r);background:var(--acento-bg);
   color:var(--tinta);font-size:13.5px}
 .eq-membro{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;justify-content:space-between;
@@ -55,6 +63,8 @@ function pv(){return window.__pv}
 function $(i){return document.getElementById(i)}
 function esc(s){return pv().esc(s)}
 
+/* As áreas que o advogado libera por pessoa (v0.76.0), na ordem do servidor. */
+var AREAS={calendario:'Calendário',custos:'Custos',assinatura:'Assinatura e pagamento'};
 var MOTIVOS={
   email_invalido:'Confira o e-mail digitado.',
   email_ja_tem_conta:'Este e-mail já tem uma conta no Processo Vivo. Convide outro e-mail.',
@@ -160,7 +170,10 @@ window.__pvAoIniciar=function(){
   if(aoIniciarAnterior)aoIniciarAnterior();
   pv().api('/v1/equipe/eu').then(function(r){
     eu=r||null;
-    document.documentElement.classList.toggle('pv-membro',!!(eu&&eu.membro));
+    var raiz=document.documentElement,ehMembro=!!(eu&&eu.membro);
+    raiz.classList.toggle('pv-membro',ehMembro);
+    var liberadas=ehMembro&&eu.areas?eu.areas:[];
+    Object.keys(AREAS).forEach(function(a){raiz.classList.toggle('pv-area-'+a,liberadas.indexOf(a)>=0)});
     if(eu&&eu.membro){
       faixa();
       var c=$('conteudo');
@@ -181,7 +194,8 @@ function cartao(){
     var h='<div class="cartao"><h3 class="sec">Equipe</h3>'+
       '<div class="nota">Convide estagiários e escolha os processos que cada um acompanha. '+
       'Eles veem só esses processos, usam as peças e a IA pelo seu acesso ao tribunal (sem ver a sua senha) '+
-      'e recebem o e-mail de atualizações dos processos deles. Calendário, custos, cobrança e os seus acessos ficam só com você.</div>';
+      'e recebem o e-mail de atualizações dos processos deles. Calendário, custos e assinatura ficam fechados até você liberar '+
+      'para cada pessoa; calendário e custos liberados mostram só os processos dela. A senha do tribunal e a equipe ficam só com você.</div>';
     h+='<div style="margin-top:12px">';
     if(r.membros.length===0)h+='<div class="nota">Ninguém na equipe ainda.</div>';
     r.membros.forEach(function(m){
@@ -189,7 +203,8 @@ function cartao(){
         '<div class="nota" style="margin-top:2px">'+esc(m.email)+' · '+
         (m.processos===1?'1 processo':m.processos+' processos')+'</div></div>'+
         '<div class="eq-acoes"><button type="button" class="bt bt2" data-eq="processos" data-id="'+esc(m.id)+'">Escolher processos</button>'+
-        '<button type="button" class="bt bt2" data-eq="encerrar" data-id="'+esc(m.id)+'" data-nome="'+esc(m.nome)+'">Encerrar acesso</button></div></div>';
+        '<button type="button" class="bt bt2" data-eq="encerrar" data-id="'+esc(m.id)+'" data-nome="'+esc(m.nome)+'">Encerrar acesso</button></div>'+
+        areasDe(m)+'</div>';
       if(editando===m.id)h+='<div id="eq-proc"></div>';
     });
     h+='</div>';
@@ -210,8 +225,39 @@ function cartao(){
     $('eq-convidar').addEventListener('click',convidar);
     $('eq-email').addEventListener('keydown',function(ev){if(ev.key==='Enter')convidar()});
     alvo.querySelectorAll('[data-eq]').forEach(function(b){b.addEventListener('click',acao)});
+    alvo.querySelectorAll('[data-eq-area]').forEach(function(c){c.addEventListener('change',mudarArea)});
     if(editando&&$('eq-proc'))abrirProcessos(editando);
   }).catch(function(){});
+}
+
+/* Uma caixa por área. Marcar ou desmarcar grava na hora (o conjunto inteiro da pessoa). */
+function areasDe(m){
+  var tem=m.areas||[];
+  var h='<fieldset class="eq-areas" style="flex-basis:100%"><legend>Liberar para '+esc(m.nome)+'</legend>';
+  Object.keys(AREAS).forEach(function(a){
+    var id='eq-a-'+m.id+'-'+a;
+    h+='<label for="'+esc(id)+'"><input type="checkbox" id="'+esc(id)+'" data-eq-area="'+a+'" data-id="'+esc(m.id)+'"'+
+      (tem.indexOf(a)>=0?' checked':'')+'>'+AREAS[a]+'</label>';
+  });
+  return h+'</fieldset>';
+}
+function mudarArea(ev){
+  var c=ev.currentTarget,id=c.getAttribute('data-id');
+  var caixas=[].filter.call(document.querySelectorAll('[data-eq-area]'),function(x){return x.getAttribute('data-id')===id});
+  var areas=caixas.filter(function(x){return x.checked}).map(function(x){return x.getAttribute('data-eq-area')});
+  caixas.forEach(function(x){x.disabled=true});
+  pv().api('/v1/equipe/membros/'+encodeURIComponent(id)+'/areas',{method:'PUT',body:{areas:areas}})
+    .then(function(){
+      caixas.forEach(function(x){x.disabled=false});
+      msg('eq-aviso',(c.checked?'Liberado: ':'Fechado: ')+AREAS[c.getAttribute('data-eq-area')]+'.','ok');
+      c.focus();
+    })
+    .catch(function(e){
+      c.checked=!c.checked;
+      caixas.forEach(function(x){x.disabled=false});
+      msg('eq-aviso',frase(e,'Não foi possível salvar agora. Tente de novo.'),'erro');
+      c.focus();
+    });
 }
 
 function pintarLink(){

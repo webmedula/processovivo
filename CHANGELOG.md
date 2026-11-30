@@ -9,6 +9,16 @@ na raiz do projeto, ou o campo `versao` na resposta de `GET /health`.
 
 ---
 
+## [0.76.0] — 2026-11-30
+
+**Equipe do escritório: o advogado escolhe, pessoa por pessoa, o que cada uma pode usar além dos processos.** Pedido do dono (30/11/2026): em vez de calendário, custos e cobrança ficarem fixos só com o advogado, cada membro pode ganhar essas áreas. Migração só aditiva, sem dependência nova e sem variável de ambiente nova; vale só com a equipe ligada (`PROCESSOVIVO_EQUIPE_HABILITADA`).
+
+- **Três áreas, todas fechadas no início**, com uma caixa para cada uma no cartão **Equipe** de "Minha conta": **Calendário**, **Custos** e **Assinatura e pagamento**. Marcar ou desmarcar grava na hora e vale já na próxima tela do estagiário. O item do menu só aparece para quem tem a área.
+- **Calendário e custos liberados mostram só os processos atribuídos à pessoa** (decisão do dono): a agenda, os totais "sem filtro", a visão por cliente, o PDF consolidado e o CSV são cortados no servidor; evento ou lançamento de outro processo responde como se não existisse (404) e não se cria evento nem custo em processo que não é dela. O feed ICS e o resumo por e-mail do calendário mostram o escritório inteiro e continuam só com o advogado; criar ou editar subcategoria de custo também (é o catálogo do escritório). Para anexar comprovante, o estagiário só vê se o Drive está conectado, sem o link da pasta.
+- **Assinatura e pagamento** é do escritório: quem tem a área vê o plano e pode assinar ou cancelar a renovação em nome dele.
+- **Nunca liberáveis:** a senha do tribunal, a própria equipe, vigilância por OAB, acompanhar ou deixar de acompanhar processo e conectar o Drive. A trava continua no servidor, por lista fechada: cada área tem a sua lista de rotas (`ROTAS_DAS_AREAS`), e o que não está nela segue negado.
+- **Dados:** coluna nova `membros_equipe.areas` (padrão vazio = o comportamento da v0.74.0). Rota nova `PUT /v1/equipe/membros/:id/areas`; `GET /v1/equipe` e `GET /v1/equipe/eu` ganharam as áreas (aditivo). Encerrar o acesso também limpa as áreas.
+
 ## [0.75.0] — 2026-11-30
 
 **As partes do processo passam a vir dos autos do tribunal, e não só do Diário.** Um cumprimento de sentença no TJGO aparecia só com o exequente (quem foi intimado na publicação), sem o executado nem o outro exequente. A causa: sem o DataJud (que não indexa partes), a tela montava as partes com os DESTINATÁRIOS das intimações do DJEN. A consulta ao tribunal que já trazia as peças (MNI, com o acesso do advogado) também traz o cabeçalho com todas as partes, e era jogado fora.

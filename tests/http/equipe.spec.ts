@@ -4,7 +4,10 @@ import { afterEach, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { carregarConfig } from '../../src/infrastructure/config/env.js';
 import { construirServidor } from '../../src/main/http/servidor.js';
-import { ROTAS_DO_MEMBRO } from '../../src/main/http/plugins/acessoDoMembro.js';
+import {
+  ROTAS_DAS_AREAS,
+  ROTAS_DO_MEMBRO,
+} from '../../src/main/http/plugins/acessoDoMembro.js';
 import { NumeroCNJ } from '../../src/domain/entities/NumeroCNJ.js';
 import { aplicacaoDeTeste, type NotificadorEspiao } from '../helpers/aplicacao.js';
 import { ProviderFalso, umProcesso } from '../helpers/fabricas.js';
@@ -305,7 +308,12 @@ describe('Equipe do escritório — estagiário vê só o que foi atribuído', (
     const eu = (
       await servidor.inject({ url: '/v1/equipe/eu', headers: { cookie: estagiario } })
     ).json();
-    expect(eu).toEqual({ membro: true, escritorio: 'Advogada Titular', processos: 1 });
+    expect(eu).toEqual({
+      membro: true,
+      escritorio: 'Advogada Titular',
+      processos: 1,
+      areas: [],
+    });
     const doTitular = (
       await servidor.inject({ url: '/v1/equipe/eu', headers: { cookie: titular } })
     ).json();
@@ -385,6 +393,283 @@ describe('Equipe do escritório — estagiário vê só o que foi atribuído', (
     expect(login.json().detalhes.motivo).toBe('acesso_encerrado');
   });
 
+  async function liberar(titular: string, id: string, areas: string[]): Promise<void> {
+    const r = await servidor.inject({
+      method: 'PUT',
+      url: `/v1/equipe/membros/${id}/areas`,
+      headers: { cookie: titular },
+      payload: { areas },
+    });
+    expect(r.statusCode).toBe(200);
+  }
+
+  async function evento(cookie: string, numero: string, titulo: string) {
+    return servidor.inject({
+      method: 'POST',
+      url: '/v1/calendario/eventos',
+      headers: { cookie },
+      payload: {
+        numeroProcesso: numero,
+        tipo: 'reuniao',
+        titulo,
+        dataLocal: '2026-12-10',
+      },
+    });
+  }
+
+  async function custo(cookie: string, numero: string, descricao: string) {
+    return servidor.inject({
+      method: 'POST',
+      url: `/v1/processos/${encodeURIComponent(numero)}/custos`,
+      headers: { cookie },
+      payload: {
+        data: '2026-11-20',
+        descricao,
+        categoria: 'OUT-001',
+        valorCentavos: 1234,
+        reembolsavel: true,
+      },
+    });
+  }
+
+  it('áreas: nascem fechadas, o titular libera uma a uma e o estagiário passa a usar', async () => {
+    ({ servidor } = montar());
+    const { titular, estagiario, estagiarioId } = await cenario();
+    const rotas = [
+      '/v1/calendario/eventos?de=2026-12-01&ate=2026-12-31',
+      `/v1/processos/${DIGITOS_A}/custos`,
+      '/v1/custos/clientes',
+      '/v1/assinatura',
+    ];
+    for (const url of rotas) {
+      const r = await servidor.inject({ url, headers: { cookie: estagiario } });
+      expect(r.statusCode, url).toBe(403);
+    }
+    const equipe = (
+      await servidor.inject({ url: '/v1/equipe', headers: { cookie: titular } })
+    ).json();
+    expect(equipe.areasDisponiveis).toEqual(['calendario', 'custos', 'assinatura']);
+    expect(equipe.membros[0].areas).toEqual([]);
+
+    // Ordem e repetição não importam: grava na ordem da lista.
+    await liberar(titular, estagiarioId, [
+      'assinatura',
+      'calendario',
+      'custos',
+      'custos',
+    ]);
+    const depois = (
+      await servidor.inject({ url: '/v1/equipe', headers: { cookie: titular } })
+    ).json();
+    expect(depois.membros[0].areas).toEqual(['calendario', 'custos', 'assinatura']);
+    const eu = (
+      await servidor.inject({ url: '/v1/equipe/eu', headers: { cookie: estagiario } })
+    ).json();
+    expect(eu.areas).toEqual(['calendario', 'custos', 'assinatura']);
+    for (const url of rotas) {
+      const r = await servidor.inject({ url, headers: { cookie: estagiario } });
+      expect(r.statusCode, url).toBe(200);
+    }
+
+    // Tirar volta a fechar, já na próxima requisição.
+    await liberar(titular, estagiarioId, ['calendario']);
+    const custos = await servidor.inject({
+      url: `/v1/processos/${DIGITOS_A}/custos`,
+      headers: { cookie: estagiario },
+    });
+    expect(custos.statusCode).toBe(403);
+  });
+
+  it('áreas: só o titular deste escritório libera; área desconhecida é recusada', async () => {
+    ({ servidor } = montar());
+    const { titular, estagiario, estagiarioId } = await cenario();
+    const intruso = await conta('intruso@outro.test');
+    const deFora = await servidor.inject({
+      method: 'PUT',
+      url: `/v1/equipe/membros/${estagiarioId}/areas`,
+      headers: { cookie: intruso },
+      payload: { areas: ['custos'] },
+    });
+    expect(deFora.statusCode).toBe(404);
+    const proprio = await servidor.inject({
+      method: 'PUT',
+      url: `/v1/equipe/membros/${estagiarioId}/areas`,
+      headers: { cookie: estagiario },
+      payload: { areas: ['custos'] },
+    });
+    expect(proprio.statusCode).toBe(403);
+    for (const areas of [['credenciais'], ['equipe'], ['admin']]) {
+      const r = await servidor.inject({
+        method: 'PUT',
+        url: `/v1/equipe/membros/${estagiarioId}/areas`,
+        headers: { cookie: titular },
+        payload: { areas },
+      });
+      expect(r.statusCode, areas[0]).toBe(400);
+    }
+    const eu = (
+      await servidor.inject({ url: '/v1/equipe/eu', headers: { cookie: estagiario } })
+    ).json();
+    expect(eu.areas).toEqual([]);
+  });
+
+  it('calendário liberado: só os eventos dos processos dele; o feed continua fechado', async () => {
+    ({ servidor } = montar());
+    const { titular, estagiario, estagiarioId } = await cenario();
+    expect((await evento(titular, PROCESSO_A, 'Reunião A')).statusCode).toBe(201);
+    const deB = await evento(titular, PROCESSO_B, 'Reunião B');
+    expect(deB.statusCode).toBe(201);
+    const idDeB = deB.json().id as string;
+    await liberar(titular, estagiarioId, ['calendario']);
+
+    const lista = (
+      await servidor.inject({
+        url: '/v1/calendario/eventos?de=2026-12-01&ate=2026-12-31',
+        headers: { cookie: estagiario },
+      })
+    ).json();
+    expect(lista.eventos.map((e: { titulo: string }) => e.titulo)).toEqual(['Reunião A']);
+    expect(lista.totalNoIntervalo).toBe(1);
+
+    expect((await evento(estagiario, PROCESSO_A, 'Minha')).statusCode).toBe(201);
+    expect((await evento(estagiario, PROCESSO_B, 'Alheia')).statusCode).toBe(400);
+    const alterar = await servidor.inject({
+      method: 'PATCH',
+      url: `/v1/calendario/eventos/${idDeB}`,
+      headers: { cookie: estagiario },
+      payload: { titulo: 'mexi' },
+    });
+    expect(alterar.statusCode).toBe(404);
+    const descartar = await servidor.inject({
+      method: 'POST',
+      url: `/v1/calendario/eventos/${idDeB}/descartar`,
+      headers: { cookie: estagiario },
+    });
+    expect(descartar.statusCode).toBe(404);
+    for (const r of [
+      await servidor.inject({
+        url: '/v1/calendario/feed',
+        headers: { cookie: estagiario },
+      }),
+      await servidor.inject({
+        method: 'POST',
+        url: '/v1/calendario/feed',
+        headers: { cookie: estagiario },
+        payload: {},
+      }),
+      await servidor.inject({
+        url: '/v1/calendario/resumo',
+        headers: { cookie: estagiario },
+      }),
+    ]) {
+      expect(r.statusCode).toBe(403);
+    }
+    // O titular continua vendo tudo.
+    const doTitular = (
+      await servidor.inject({
+        url: '/v1/calendario/eventos?de=2026-12-01&ate=2026-12-31',
+        headers: { cookie: titular },
+      })
+    ).json();
+    expect(doTitular.eventos).toHaveLength(3);
+  });
+
+  it('custos liberados: só os processos dele, inclusive por cliente, PDF e CSV', async () => {
+    ({ servidor } = montar());
+    const { titular, estagiario, estagiarioId } = await cenario();
+    expect((await custo(titular, PROCESSO_A, 'Custas do A')).statusCode).toBe(201);
+    const deB = await custo(titular, PROCESSO_B, 'Custas do B');
+    expect(deB.statusCode).toBe(201);
+    const idDeB = deB.json().id as string;
+    await liberar(titular, estagiarioId, ['custos']);
+
+    const doA = await servidor.inject({
+      url: `/v1/processos/${DIGITOS_A}/custos`,
+      headers: { cookie: estagiario },
+    });
+    expect(doA.statusCode).toBe(200);
+    const doB = await servidor.inject({
+      url: `/v1/processos/${DIGITOS_B}/custos`,
+      headers: { cookie: estagiario },
+    });
+    expect(doB.statusCode).toBe(403);
+    expect((await custo(estagiario, PROCESSO_A, 'Cópias')).statusCode).toBe(201);
+    expect((await custo(estagiario, PROCESSO_B, 'Cópias')).statusCode).toBe(403);
+
+    for (const [metodo, url, payload] of [
+      ['PATCH', `/v1/custos/${idDeB}`, { descricao: 'mexi' }],
+      ['POST', `/v1/custos/${idDeB}/cancelamento`, {}],
+      ['GET', `/v1/custos/${idDeB}/historico`, undefined],
+    ] as const) {
+      const r = await servidor.inject({
+        method: metodo,
+        url,
+        headers: { cookie: estagiario },
+        ...(payload ? { payload } : {}),
+      });
+      expect(r.statusCode, `${metodo} ${url}`).toBe(404);
+    }
+
+    const clientes = (
+      await servidor.inject({
+        url: '/v1/custos/clientes',
+        headers: { cookie: estagiario },
+      })
+    ).json();
+    expect(clientes.totalDeProcessos).toBe(1);
+    const csv = await servidor.inject({
+      url: '/v1/custos/lancamentos.csv',
+      headers: { cookie: estagiario },
+    });
+    expect(csv.statusCode).toBe(200);
+    expect(csv.body).toContain('Custas do A');
+    expect(csv.body).not.toContain('Custas do B');
+    expect(csv.body).not.toContain(PROCESSO_B);
+
+    // Catálogo: lê, mas não cria subcategoria (é do escritório inteiro).
+    const cat = await servidor.inject({
+      url: '/v1/custos/categorias',
+      headers: { cookie: estagiario },
+    });
+    expect(cat.statusCode).toBe(200);
+    const nova = await servidor.inject({
+      method: 'POST',
+      url: '/v1/custos/categorias',
+      headers: { cookie: estagiario },
+      payload: { nome: 'Nova', grupo: '12' },
+    });
+    expect(nova.statusCode).toBe(403);
+
+    // O titular continua vendo os dois processos.
+    const doTitular = (
+      await servidor.inject({ url: '/v1/custos/clientes', headers: { cookie: titular } })
+    ).json();
+    expect(doTitular.totalDeProcessos).toBe(2);
+  });
+
+  it('nenhuma área abre credenciais, a equipe, vigilância ou acompanhar processo', async () => {
+    ({ servidor } = montar());
+    const { titular, estagiario, estagiarioId } = await cenario();
+    await liberar(titular, estagiarioId, ['calendario', 'custos', 'assinatura']);
+    for (const [metodo, url] of [
+      ['GET', '/v1/credenciais'],
+      ['GET', '/v1/vigilancias'],
+      ['POST', '/v1/equipe/convites'],
+      ['POST', '/v1/acompanhamentos'],
+      ['DELETE', `/v1/acompanhamentos/${DIGITOS_A}`],
+      ['POST', '/v1/drive/conexao'],
+      ['GET', `/v1/processos/${DIGITOS_B}`],
+    ] as const) {
+      const r = await servidor.inject({
+        method: metodo,
+        url,
+        headers: { cookie: estagiario },
+        ...(metodo === 'POST' ? { payload: {} } : {}),
+      });
+      expect(r.statusCode, `${metodo} ${url}`).toBe(403);
+    }
+  });
+
   it('com a equipe desligada: convite recusado e nenhuma rota de equipe aparece', async () => {
     ({ servidor } = montar({ habilitada: false }));
     const titular = await conta('titular@escritorio.test');
@@ -426,5 +711,47 @@ describe('ROTAS_DO_MEMBRO', () => {
       /credenciais|assinatura|pagamento|custos|drive|admin|calendario|vigilancia|\/v1\/equipe\/(convites|membros)|aviso/;
     const liberadas = Object.keys(ROTAS_DO_MEMBRO).filter((k) => proibidas.test(k));
     expect(liberadas).toEqual([]);
+  });
+});
+
+describe('ROTAS_DAS_AREAS', () => {
+  it('toda rota de área existe de verdade no servidor', async () => {
+    const pasta = join(process.cwd(), 'src/main/http/rotas');
+    const fontes = readdirSync(pasta)
+      .map((f) => readFileSync(join(pasta, f), 'utf8'))
+      .join('\n');
+    const { servidor } = montar();
+    await servidor.ready();
+    const ausentes = Object.values(ROTAS_DAS_AREAS)
+      .flatMap((rotas) => Object.keys(rotas))
+      .filter((chave) => {
+        const [metodo, url] = chave.split(' ') as [string, string];
+        if (servidor.hasRoute({ method: metodo as 'GET', url })) return false;
+        // Checkout e recorrência só existem com a cobrança ligada: o caminho está numa constante.
+        return !fontes.includes(`'${url}'`);
+      });
+    await servidor.close();
+    expect(ausentes).toEqual([]);
+  });
+
+  it('cada área só tem rotas dela, e nenhuma abre credencial, equipe, feed ou admin', () => {
+    const daArea: Record<string, RegExp> = {
+      calendario: /^\S+ \/v1\/calendario\/eventos/,
+      custos:
+        /^\S+ \/v1\/(custos|recebimentos|processos\/:numero\/(custos|recebimentos)|drive$)/,
+      assinatura: /^\S+ \/v1\/assinatura/,
+    };
+    const proibidas =
+      /credenciais|admin|vigilancia|equipe|feed|resumo|webhook|categorias'|conexao|POST \/v1\/custos\/categorias|PATCH \/v1\/custos\/categorias/;
+    for (const [area, rotas] of Object.entries(ROTAS_DAS_AREAS)) {
+      for (const chave of Object.keys(rotas)) {
+        expect(daArea[area]?.test(chave), `${area}: ${chave}`).toBe(true);
+        expect(proibidas.test(chave), `${area}: ${chave}`).toBe(false);
+      }
+    }
+    // Drive: só ler se está conectado.
+    expect(
+      Object.keys(ROTAS_DAS_AREAS.custos).filter((k) => k.includes('drive')),
+    ).toEqual(['GET /v1/drive']);
   });
 });
