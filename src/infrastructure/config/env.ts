@@ -323,6 +323,11 @@ const schema = z.object({
   // com os escopos `openid email profile` e nada mais. Exige PROCESSOVIVO_URL_BASE (https) e a
   // chave do cofre (o `state` assinado deriva dela). Nenhum token do Google é guardado.
   PROCESSOVIVO_LOGIN_GOOGLE_HABILITADO: booleano.default('false'),
+  // --- Equipe do escritório (v0.74.0) --------------------------------------------
+  // Nasce DESLIGADA; o dono liga SÓ com a Política de Privacidade que fala de colaboradores
+  // publicada. Desligada, ninguém convida nem aceita convite; quem já é estagiário continua
+  // dentro do escritório (nunca cai numa conta própria e vazia).
+  PROCESSOVIVO_EQUIPE_HABILITADA: booleano.default('false'),
   PROCESSOVIVO_DRIVE_MAX_SIMULTANEOS: inteiroPositivo(2),
   // Pausa entre uma peça e outra do mesmo envio. Sem rajada: uma peça por vez.
   PROCESSOVIVO_DRIVE_PAUSA_ENTRE_PECAS_MS: z.coerce.number().int().min(0).default(400),
@@ -512,6 +517,9 @@ export interface Config {
     readonly uriDeRetorno: string;
     readonly maxSimultaneos: number;
     readonly pausaEntrePecasMs: number;
+  };
+  readonly equipe: {
+    readonly habilitada: boolean;
   };
   readonly loginGoogle: {
     readonly habilitado: boolean;
@@ -784,6 +792,9 @@ export function carregarConfig(fonte: NodeJS.ProcessEnv = process.env): Config {
         : '',
       maxSimultaneos: env.PROCESSOVIVO_DRIVE_MAX_SIMULTANEOS,
       pausaEntrePecasMs: env.PROCESSOVIVO_DRIVE_PAUSA_ENTRE_PECAS_MS,
+    },
+    equipe: {
+      habilitada: env.PROCESSOVIVO_EQUIPE_HABILITADA,
     },
     loginGoogle: {
       habilitado: env.PROCESSOVIVO_LOGIN_GOOGLE_HABILITADO,

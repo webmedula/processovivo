@@ -11,6 +11,8 @@ import {
   ConfiguracaoDeIaRecusadaError,
   AdministradoresRecusadoError,
   LoginGoogleRecusadoError,
+  EquipeRecusadaError,
+  AcessoDeMembroNegadoError,
   ModeloDeIaRecusadoError,
   InstrucaoDeIaRecusadaError,
   PrazoNaoCalculavelError,
@@ -260,6 +262,36 @@ export function mapearErro(erro: unknown): RespostaDeErro {
         detalhes: { motivo: erro.motivo },
       },
     };
+  }
+
+  // Equipe do escritório (v0.74.0): convite, aceite, atribuição ou encerramento recusados.
+  if (erro instanceof EquipeRecusadaError) {
+    const status: Record<EquipeRecusadaError['motivo'], number> = {
+      indisponivel: 404,
+      somente_o_titular: 403,
+      email_invalido: 400,
+      email_ja_tem_conta: 409,
+      email_do_titular: 400,
+      limite_de_membros: 422,
+      limite_de_convites: 422,
+      convite_invalido: 400,
+      membro_desconhecido: 404,
+      processo_fora_da_carteira: 400,
+      acesso_encerrado: 403,
+    };
+    return {
+      status: status[erro.motivo],
+      corpo: {
+        erro: erro.codigo,
+        mensagem: erro.message,
+        detalhes: { motivo: erro.motivo },
+      },
+    };
+  }
+
+  // Estagiário fora do que lhe cabe (v0.74.0): a mesma resposta para tela e processo.
+  if (erro instanceof AcessoDeMembroNegadoError) {
+    return { status: 403, corpo: { erro: erro.codigo, mensagem: erro.message } };
   }
 
   // Login com Google (v0.67.0): ligar/desligar recusado; nada gravado.

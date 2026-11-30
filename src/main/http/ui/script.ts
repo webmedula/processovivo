@@ -181,7 +181,7 @@ function explicar(e){
     501:'Nenhuma fonte configurada faz essa busca. Verifique PROCESSOVIVO_PROVIDER_CHAIN — a busca por OAB vem do DJEN.',
     502:'As fontes externas falharam. Em geral é o CNJ lento ou fora do ar.',
     503:'Fonte temporariamente indisponível.'};
-  return m[e.status]||e.message||'Erro inesperado.';
+  return (e.codigo==='ACESSO_DE_MEMBRO_NEGADO'?e.message:m[e.status])||e.message||'Erro inesperado.';
 }
 /**
  * A caixa de erro da tela.
@@ -2053,7 +2053,7 @@ function verConta(){
       '<div><label class="rotulo" for="s-nova">Senha nova</label>'+
       '<input id="s-nova" type="password" autocomplete="new-password"></div>'+
       '<div style="align-self:end"><button class="bt bt2" id="s-salvar">Trocar</button></div>'+
-    '</div><div id="s-aviso"></div></div><div id="g-cartao"></div>';if(window.__pvPagamento)window.__pvPagamento.ligar();if(window.__pvLoginGoogle)window.__pvLoginGoogle.cartao();// ui/pagamento.ts, ui/loginGoogle.ts
+    '</div><div id="s-aviso"></div></div><div id="g-cartao"></div><div id="eq-cartao"></div>';if(window.__pvPagamento)window.__pvPagamento.ligar();if(window.__pvLoginGoogle)window.__pvLoginGoogle.cartao();if(window.__pvEquipe)window.__pvEquipe.cartao();// ui/pagamento.ts, ui/loginGoogle.ts, ui/equipe.ts
 
   $('p-salvar').addEventListener('click',function(){
     var oab=$('p-oab').value.trim(), uf=$('p-uf').value.trim().toUpperCase();

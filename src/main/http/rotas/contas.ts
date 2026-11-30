@@ -1,13 +1,21 @@
 import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
-import type { ServicoContas, SessaoAberta } from '../../../application/services/ServicoContas.js';
+import type {
+  ServicoContas,
+  SessaoAberta,
+} from '../../../application/services/ServicoContas.js';
 import type { ServicoPecas } from '../../../application/services/ServicoPecas.js';
 import type { Usuario } from '../../../domain/entities/Usuario.js';
 import {
+  EquipeRecusadaError,
   OperacaoNaoSuportadaError,
   SessaoInvalidaError,
 } from '../../../domain/errors/index.js';
-import { cookieDeSaida, cookieDeSessao } from '../../../infrastructure/seguranca/sessao.js';
+import type { EscopoDoMembro } from '../../../domain/entities/Equipe.js';
+import {
+  cookieDeSaida,
+  cookieDeSessao,
+} from '../../../infrastructure/seguranca/sessao.js';
 import { TAMANHO_MINIMO_SENHA } from '../../../infrastructure/seguranca/senha.js';
 
 export const ROTA_CONTAS = '/v1/contas';
@@ -66,7 +74,13 @@ interface Trilha {
 export function rotasDeContas(
   contas: ServicoContas | undefined,
   pecas: ServicoPecas | undefined,
-  opcoes: { readonly cookieSeguro: boolean },
+  opcoes: {
+    readonly cookieSeguro: boolean;
+    /** Estagiário com acesso encerrado não entra (v0.74.0). */
+    readonly equipe?: {
+      escopoDe(usuario: Usuario): Promise<EscopoDoMembro | 'encerrado' | undefined>;
+    };
+  },
 ): FastifyPluginAsync {
   return async (servidor) => {
     function exigirServico(): ServicoContas {
@@ -87,7 +101,10 @@ export function rotasDeContas(
       return req.usuario;
     }
 
-    async function trilhaDe(usuario: Usuario): Promise<Trilha> {
+    async function trilhaDe(usuario: Usuario, req?: FastifyRequest): Promise<Trilha> {
+      // Estagiário (v0.74.0): OAB e acesso ao tribunal são do titular, não dele. A trilha não
+      // tem passo para ele cumprir.
+      if (req?.membro) return { conta: true, oab: true, tribunal: true };
       // A credencial de tribunal mora noutro serviço, e é assim que deve ser:
       // ela é por workspace, não por pessoa — um escritório com vários sócios
       // compartilha o ambiente e o acesso ao Projudi.
@@ -126,6 +143,14 @@ export function rotasDeContas(
     servidor.post(ROTA_SESSOES, async (req, resposta) => {
       const { email, senha } = corpoEntrada.parse(req.body);
       const sessao = await exigirServico().entrar(email, senha);
+      // A senha estava certa; dizer que o acesso foi encerrado não revela nada a quem não a tem.
+      if ((await opcoes.equipe?.escopoDe(sessao.usuario)) === 'encerrado') {
+        await exigirServico().sair(sessao.token);
+        throw new EquipeRecusadaError(
+          'acesso_encerrado',
+          'Seu acesso a este escritório foi encerrado. Fale com o advogado responsável.',
+        );
+      }
       return responderSessao(resposta, sessao);
     });
 
@@ -139,7 +164,7 @@ export function rotasDeContas(
 
     servidor.get('/v1/eu', async (req) => {
       const usuario = exigirUsuario(req);
-      return { usuario: usuario.toJSON(), trilha: await trilhaDe(usuario) };
+      return { usuario: usuario.toJSON(), trilha: await trilhaDe(usuario, req) };
     });
 
     servidor.patch('/v1/eu', async (req) => {

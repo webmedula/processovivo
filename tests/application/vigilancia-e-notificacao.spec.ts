@@ -77,7 +77,9 @@ describe('vigilância contínua por OAB', () => {
   it('traz para a carteira processo que ninguém digitou', async () => {
     // A virada do produto: o advogado cadastra a inscrição e o processo novo
     // entra sozinho.
-    busca.resposta = [processoDjen(NUMERO_TJSP_A, [{ dia: '2026-09-04', titulo: 'Decisão', id: '1' }])];
+    busca.resposta = [
+      processoDjen(NUMERO_TJSP_A, [{ dia: '2026-09-04', titulo: 'Decisão', id: '1' }]),
+    ];
     await servico.vigiar(WS, '47383', 'GO');
 
     const r = await servico.varrer();
@@ -102,7 +104,9 @@ describe('vigilância contínua por OAB', () => {
   });
 
   it('publicação inédita em processo já seguido vira novidade', async () => {
-    busca.resposta = [processoDjen(NUMERO_TJSP_A, [{ dia: '2026-09-01', titulo: 'Despacho', id: '2' }])];
+    busca.resposta = [
+      processoDjen(NUMERO_TJSP_A, [{ dia: '2026-09-01', titulo: 'Despacho', id: '2' }]),
+    ];
     await servico.vigiar(WS, '47383', 'GO');
     await servico.varrer();
 
@@ -140,7 +144,9 @@ describe('vigilância contínua por OAB', () => {
       [],
     );
 
-    busca.resposta = [processoDjen(NUMERO_TJSP_A, [{ dia: '2026-09-04', titulo: 'Decisão', id: '9' }])];
+    busca.resposta = [
+      processoDjen(NUMERO_TJSP_A, [{ dia: '2026-09-04', titulo: 'Decisão', id: '9' }]),
+    ];
     await servico.vigiar(WS, '47383', 'GO');
     await servico.varrer();
 
@@ -274,7 +280,57 @@ describe('notificação', () => {
     expect(espiao.enviadas).toHaveLength(1);
     // Reescrito na v0.64.0: o assunto conta PROCESSOS (uma linha cada), e as três
     // novidades do teste são do mesmo processo — antes contava as três novidades.
-    expect(espiao.enviadas[0]?.assunto).toBe('Processo Vivo: 1 atualização nos seus processos');
+    expect(espiao.enviadas[0]?.assunto).toBe(
+      'Processo Vivo: 1 atualização nos seus processos',
+    );
+  });
+
+  it('estagiário recebe o resumo só com os processos atribuídos a ele (v0.74.0)', async () => {
+    const numero = NumeroCNJ.criar(NUMERO_TJSP_A).digitos;
+    const comEquipe = new ServicoNotificacao({
+      preferencias: prefs,
+      acompanhamentos: acomp,
+      notificador: espiao,
+      logger: loggerSilencioso,
+      urlBase: 'https://processovivo.exemplo',
+      agora: () => agora,
+      equipe: {
+        destinatarios: async () => [
+          { email: 'estagiario@exemplo.com', numeros: new Set([numero]) },
+          { email: 'outro@exemplo.com', numeros: new Set(['00000000000000000000']) },
+        ],
+      },
+    });
+    await prefs.salvar(WS, 'joao@exemplo.com', true);
+    await comNovidades(2);
+    agora = new Date();
+
+    const r = await comEquipe.despachar();
+
+    expect(r.enviados).toBe(2);
+    expect(espiao.enviadas.map((m) => m.para)).toEqual([
+      'joao@exemplo.com',
+      'estagiario@exemplo.com',
+    ]);
+  });
+
+  it('equipe que falha ao ler não cala o aviso do titular', async () => {
+    const comEquipe = new ServicoNotificacao({
+      preferencias: prefs,
+      acompanhamentos: acomp,
+      notificador: espiao,
+      logger: loggerSilencioso,
+      agora: () => agora,
+      equipe: {
+        destinatarios: async () => {
+          throw new Error('banco fora');
+        },
+      },
+    });
+    await prefs.salvar(WS, 'joao@exemplo.com', true);
+    await comNovidades(1);
+    agora = new Date();
+    expect((await comEquipe.despachar()).enviados).toBe(1);
   });
 
   it('o corpo NÃO traz o trecho do teor: só número, tipo e data', async () => {
@@ -313,7 +369,9 @@ describe('notificação', () => {
 
     expect(r.alertas).toBe(1);
     expect(espiao.enviadas[0]?.assunto).toContain('sem verificar');
-    expect(espiao.enviadas[0]?.texto).toContain('NÃO significa que não houve movimentação');
+    expect(espiao.enviadas[0]?.texto).toContain(
+      'NÃO significa que não houve movimentação',
+    );
   });
 
   it('não repete o alerta de silêncio a cada ciclo', async () => {

@@ -10,6 +10,12 @@ import { validarChavesDeApi, workspaceDaChave } from './chaves.js';
 import { validarConfiguracaoAdmin } from './adminAuth.js';
 import { mapearErro } from './erros.js';
 import autenticacao from './plugins/autenticacao.js';
+import acessoDoMembro from './plugins/acessoDoMembro.js';
+import {
+  ROTA_CONVITE_ACEITAR,
+  ROTA_CONVITE_CONSULTAR,
+  rotasDaEquipe,
+} from './rotas/equipe.js';
 import { ROTA_HEALTH, ROTA_READY, rotasDeSaude } from './rotas/saude.js';
 import {
   PREFIXO_FONTES,
@@ -122,11 +128,7 @@ export function construirServidor(app: Aplicacao, config: Config): FastifyInstan
       requisicao.url.startsWith(PREFIXO_PDFJS),
   });
 
-  void servidor.register(autenticacao, {
-    chaves: config.http.chavesDeApi,
-    desativada: config.http.autenticacaoDesativada,
-    contas: app.contas,
-    chavesDb: app.repositorioChavesApi,
+  const rotasPublicas = [
     // O console entra aqui porque é HTML sem dado nenhum. Se ele exigisse
     // chave, o navegador cairia no mesmo 401 que a página existe para resolver.
     //
@@ -137,42 +139,54 @@ export function construirServidor(app: Aplicacao, config: Config): FastifyInstan
     // "públicas" só do ponto de vista DESTE plugin, porque respondem a outra
     // autenticação (Basic Auth, em `autenticacaoAdmin`), nunca a chave de API
     // nem sessão de assinante. Ver o porquê em `rotas/admin.ts`.
-    rotasPublicas: [
-      ROTA_HEALTH,
-      ROTA_READY,
-      ROTA_CONSOLE,
-      ROTA_FONTES,
-      // Os ícones que o Safari e o iPhone pedem sozinhos, sem chave: o símbolo do logo, sem dado.
-      ROTA_FAVICON,
-      ROTA_ICONE_DA_TELA_INICIAL,
-      // O aplicativo instalável (v0.70.0): o navegador pede manifesto, worker e ícones sem chave.
-      ...ROTAS_DO_APLICATIVO,
-      // O PDF.js entra por import() e new Worker(): o navegador não manda
-      // x-api-key nessas requisições. São arquivos da biblioteca, sem dado.
-      ROTA_PDFJS,
-      ROTA_CONTAS,
-      ROTA_SESSOES,
-      // Recuperar e redefinir senha são de quem NÃO consegue entrar. Exigir
-      // autenticação nelas seria pedir a chave para quem perdeu a chave.
-      ROTA_RECUPERAR,
-      ROTA_REDEFINIR,
-      // O feed ICS se autentica pelo PRÓPRIO token, na URL: o Google Agenda e o
-      // Outlook não mandam cookie nem chave de API. Sem token válido, 404.
-      ROTA_FEED_PUBLICO,
-      // Volta do Google: navegação sem cookie nem chave; autentica-se pelo `state` assinado.
-      ROTA_DRIVE_RETORNO,
-      // Login com Google (v0.67.0): quem entra por aqui ainda não tem sessão; o retorno se autentica
-      // pelo `state` assinado. Desligado, respondem `disponivel: false` e 404.
-      ROTA_LOGIN_GOOGLE,
-      ROTA_LOGIN_GOOGLE_RETORNO,
-      // O aviso do gateway de pagamento: sem cookie e sem chave. Quem o autentica é a assinatura do
-      // próprio aviso (`x-signature`); inválida = 401. Desligado o recurso, a rota nem existe (404).
-      ROTA_WEBHOOK_DE_PAGAMENTO,
-      // A vitrine do site de vendas: só planos à venda e preço de vitrine, sem conta nem chave.
-      ROTA_PLANOS_PUBLICOS,
-      ...ROTAS_ADMIN,
-    ],
+    ROTA_HEALTH,
+    ROTA_READY,
+    ROTA_CONSOLE,
+    ROTA_FONTES,
+    // Os ícones que o Safari e o iPhone pedem sozinhos, sem chave: o símbolo do logo, sem dado.
+    ROTA_FAVICON,
+    ROTA_ICONE_DA_TELA_INICIAL,
+    // O aplicativo instalável (v0.70.0): o navegador pede manifesto, worker e ícones sem chave.
+    ...ROTAS_DO_APLICATIVO,
+    // O PDF.js entra por import() e new Worker(): o navegador não manda
+    // x-api-key nessas requisições. São arquivos da biblioteca, sem dado.
+    ROTA_PDFJS,
+    ROTA_CONTAS,
+    ROTA_SESSOES,
+    // Recuperar e redefinir senha são de quem NÃO consegue entrar. Exigir
+    // autenticação nelas seria pedir a chave para quem perdeu a chave.
+    ROTA_RECUPERAR,
+    ROTA_REDEFINIR,
+    // O feed ICS se autentica pelo PRÓPRIO token, na URL: o Google Agenda e o
+    // Outlook não mandam cookie nem chave de API. Sem token válido, 404.
+    ROTA_FEED_PUBLICO,
+    // Volta do Google: navegação sem cookie nem chave; autentica-se pelo `state` assinado.
+    ROTA_DRIVE_RETORNO,
+    // Login com Google (v0.67.0): quem entra por aqui ainda não tem sessão; o retorno se autentica
+    // pelo `state` assinado. Desligado, respondem `disponivel: false` e 404.
+    ROTA_LOGIN_GOOGLE,
+    ROTA_LOGIN_GOOGLE_RETORNO,
+    // O aviso do gateway de pagamento: sem cookie e sem chave. Quem o autentica é a assinatura do
+    // próprio aviso (`x-signature`); inválida = 401. Desligado o recurso, a rota nem existe (404).
+    ROTA_WEBHOOK_DE_PAGAMENTO,
+    // A vitrine do site de vendas: só planos à venda e preço de vitrine, sem conta nem chave.
+    ROTA_PLANOS_PUBLICOS,
+    // Convite da equipe (v0.74.0): quem aceita ainda não tem conta; o token vai no corpo.
+    ROTA_CONVITE_CONSULTAR,
+    ROTA_CONVITE_ACEITAR,
+    ...ROTAS_ADMIN,
+  ];
+  void servidor.register(autenticacao, {
+    chaves: config.http.chavesDeApi,
+    desativada: config.http.autenticacaoDesativada,
+    contas: app.contas,
+    chavesDb: app.repositorioChavesApi,
+    equipe: app.equipe,
+    rotasPublicas,
   });
+  // Depois da autenticação: só age quando a sessão é de ESTAGIÁRIO (v0.74.0). Lista fechada
+  // de rotas e processos atribuídos, conferida no servidor a cada requisição.
+  void servidor.register(acessoDoMembro, { rotasPublicas });
 
   void servidor.register(
     rotasDeContas(app.contas, app.pecas, {
@@ -180,7 +194,11 @@ export function construirServidor(app: Aplicacao, config: Config): FastifyInstan
       // TLS, então vale; em desenvolvimento por http://localhost o navegador
       // DESCARTARIA o cookie e o login pareceria não funcionar.
       cookieSeguro: config.http.cookieSeguro,
+      equipe: app.equipe,
     }),
+  );
+  void servidor.register(
+    rotasDaEquipe(app.equipe, { cookieSeguro: config.http.cookieSeguro }),
   );
   void servidor.register(
     rotasDoLoginGoogle(app.loginGoogle, { cookieSeguro: config.http.cookieSeguro }),
@@ -377,7 +395,13 @@ function registrarAcesso(app: Aplicacao, requisicao: FastifyRequest): void {
     instante: new Date(),
     ip: requisicao.ip,
     ...(porta === undefined ? {} : { porta }),
-    ...(requisicao.workspace ? { workspace: requisicao.workspace } : {}),
+    // Estagiário (v0.74.0): grava a conta DELE (o workspace próprio, que só ele tem), não a
+    // do escritório — o registro do Marco Civil identifica quem acessou.
+    ...(requisicao.membro && requisicao.usuario
+      ? { workspace: requisicao.usuario.workspace }
+      : requisicao.workspace
+        ? { workspace: requisicao.workspace }
+        : {}),
   });
 }
 

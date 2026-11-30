@@ -176,6 +176,8 @@ import {
   RepositorioRegrasDeAssinaturaSqlite,
 } from '../../infrastructure/persistencia/sqlite/RepositorioPlanosSqlite.js';
 import { hashScrypt } from '../../infrastructure/seguranca/senha.js';
+import { ServicoEquipe } from '../../application/services/ServicoEquipe.js';
+import { RepositorioEquipeSqlite } from '../../infrastructure/persistencia/sqlite/RepositorioEquipeSqlite.js';
 import { chavesDeApi } from '../../infrastructure/seguranca/chavesDeApi.js';
 import {
   DURACAO_SESSAO_MS,
@@ -232,6 +234,12 @@ export interface Aplicacao {
    * padrão): a tela não mostra o botão e as rotas respondem 404.
    */
   readonly loginGoogle: ServicoLoginGoogle | undefined;
+  /**
+   * Equipe do escritório (v0.74.0). Sempre montada quando há banco: o vínculo do estagiário
+   * vale mesmo com `PROCESSOVIVO_EQUIPE_HABILITADA=false` (ele nunca cai numa conta vazia). A
+   * chave só decide se dá para convidar, aceitar e gerenciar.
+   */
+  readonly equipe: ServicoEquipe;
   /**
    * Cobrança recorrente pelo gateway de pagamento (v0.44.0). `undefined` com
    * `PROCESSOVIVO_PAGAMENTO_HABILITADO=false` (o padrão): não há rota de checkout, o webhook
@@ -540,12 +548,29 @@ export function montarAplicacao(config: Config): Aplicacao {
     urlBase: config.http.urlBase,
   });
 
+  const equipe = new ServicoEquipe({
+    habilitada: config.equipe.habilitada,
+    repositorio: new RepositorioEquipeSqlite(db),
+    usuarios,
+    contas,
+    tokens: tokensDeSessao,
+    numerosDaCarteira: async (ws) =>
+      new Set((await repositorio.listar(ws)).map((a) => a.numero)),
+    // Log não é entrega: sem SMTP de verdade o convite não diz "enviamos"; o link vai à tela.
+    ...(entregaDeVerdade(config) ? { notificador } : {}),
+    urlBase: config.http.urlBase,
+    logger,
+  });
+
   const preferenciasNotificacao = new RepositorioNotificacaoSqlite(db);
   const notificacao = new ServicoNotificacao({
     preferencias: preferenciasNotificacao,
     acompanhamentos: repositorio,
     notificador,
     logger,
+    // E-mail de atualizações para os dois (v0.74.0): o titular recebe tudo, e cada estagiário
+    // recebe o mesmo aviso só com os processos atribuídos a ele.
+    equipe: { destinatarios: (ws) => equipe.destinatariosDoAviso(ws) },
     horasAteAlertar: config.notificacao.horasAteAlertar,
     ...(config.notificacao.urlBase ? { urlBase: config.notificacao.urlBase } : {}),
   });
@@ -988,6 +1013,7 @@ export function montarAplicacao(config: Config): Aplicacao {
     pasta,
     drive,
     loginGoogle: montarLoginGoogle(config, db, logger, contas, usuarios),
+    equipe,
     pagamentos: montarPagamentos(
       config,
       db,
