@@ -317,7 +317,7 @@ describe('Equipe do escritório — estagiário vê só o que foi atribuído', (
     const doTitular = (
       await servidor.inject({ url: '/v1/equipe/eu', headers: { cookie: titular } })
     ).json();
-    expect(doTitular).toEqual({ membro: false });
+    expect(doTitular).toEqual({ membro: false, gerencia: true });
   });
 
   it('o titular vê a equipe; não atribui processo fora da própria carteira', async () => {
@@ -684,6 +684,22 @@ describe('Equipe do escritório — estagiário vê só o que foi atribuído', (
       await servidor.inject({ url: '/v1/equipe', headers: { cookie: titular } })
     ).json();
     expect(equipe).toEqual({ disponivel: false });
+    // A aba "Equipe" do menu não aparece (v0.78.0).
+    const eu = (
+      await servidor.inject({ url: '/v1/equipe/eu', headers: { cookie: titular } })
+    ).json();
+    expect(eu).toEqual({ membro: false, gerencia: false });
+  });
+
+  it('chave de API não tem pessoa: a aba "Equipe" não aparece (v0.78.0)', async () => {
+    ({ servidor } = montar());
+    const eu = (
+      await servidor.inject({
+        url: '/v1/equipe/eu',
+        headers: { 'x-api-key': CHAVE },
+      })
+    ).json();
+    expect(eu).toEqual({ membro: false, gerencia: false });
   });
 });
 

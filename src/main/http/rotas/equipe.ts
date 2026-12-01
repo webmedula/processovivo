@@ -109,7 +109,9 @@ export function rotasDaEquipe(
 
     /** De onde quem entrou trabalha. Para o estagiário: o nome do titular e quantos processos. */
     servidor.get('/v1/equipe/eu', async (req) => {
-      if (!req.membro || !equipe) return { membro: false };
+      // v0.78.0: `gerencia` diz à tela se mostra a aba "Equipe" (titular com sessão e equipe ligada).
+      if (!req.membro || !equipe)
+        return { membro: false, gerencia: !!equipe?.habilitada && !!req.usuario };
       const titularDoEscritorio = req.workspace
         ? await equipe.nomeDoTitular(req.workspace)
         : undefined;

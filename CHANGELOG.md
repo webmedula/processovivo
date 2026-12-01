@@ -9,7 +9,18 @@ na raiz do projeto, ou o campo `versao` na resposta de `GET /health`.
 
 ---
 
-## [0.77.0] — 2026-11-30
+## [0.78.0] — 2026-12-01
+
+Equipe em aba própria no menu (pedido do dono, 01/12/2026: fica mais simples de achar e abre espaço para o que vier sobre equipes).
+
+### Mudou
+- **Item "Equipe" no menu lateral**, logo depois de "Custos", com ícone próprio. Só aparece para o advogado titular (sessão de conta) com a equipe ligada; o estagiário e a conta de chave de API não o veem. Endereço `#/equipe`, com Voltar, Avançar e F5.
+- **A tela da aba é o antigo cartão "Equipe"** (convidar, convites, processos e áreas de cada pessoa, encerrar acesso), agora com título próprio e mais largura. Nenhuma regra, rota de escrita ou dado mudou.
+- **"Minha conta" ficou só com um atalho**: quantas pessoas há na equipe e o botão "Abrir a Equipe".
+- `GET /v1/equipe/eu` ganhou `gerencia` (aditivo) na resposta de quem não é estagiário: `true` só com sessão de conta e a equipe ligada. A tela usa isso para mostrar o item do menu.
+- Quem abre `#/equipe` sem poder gerenciar (estagiário, equipe desligada) lê uma frase fixa: "A equipe não está disponível para esta conta."
+
+ — 2026-11-30
 
 **Estagiário cobrado à parte: R$ 50,00 por mês por estagiário ativo, preço editável no /admin.** Decisão do dono (29/11/2026). Migração só aditiva, sem dependência nova e sem variável de ambiente nova; só tem efeito com a cobrança recorrente ligada (`PROCESSOVIVO_PAGAMENTO_HABILITADO`) e a equipe ligada.
 

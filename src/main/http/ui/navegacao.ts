@@ -37,11 +37,11 @@
 export const SCRIPT_NAVEGACAO = String.raw`
 (function(){
 var BASE_TITULO=document.title||'Processo Vivo';
-var ABAS={novidades:'atualizacoes',processos:'processos',calendario:'calendario',custos:'custos',buscar:'buscar',
+var ABAS={novidades:'atualizacoes',processos:'processos',calendario:'calendario',custos:'custos',equipe:'equipe',buscar:'buscar',
   vigilancia:'vigilancia',credenciais:'acessos',conta:'conta'};
 var ABA_DA_ROTA={};
 Object.keys(ABAS).forEach(function(k){ABA_DA_ROTA[ABAS[k]]=k});
-var TITULOS={novidades:'Atualizações',processos:'Meus processos',calendario:'Calendário',custos:'Custos',
+var TITULOS={novidades:'Atualizações',processos:'Meus processos',calendario:'Calendário',custos:'Custos',equipe:'Equipe',
   buscar:'Buscar',vigilancia:'Vigilância',credenciais:'Meus acessos',conta:'Minha conta'};
 var CHAVE_SAL='processovivo.nav',CHAVE_MAPA='processovivo.nav.processos';
 var aplicando=0,sal='',memoria={};
