@@ -12,7 +12,10 @@ import { ESTILOS_ANALISE_IA, SCRIPT_ANALISE_IA } from './analiseIA.js';
 import { ESTILOS_POLEGARES, SCRIPT_POLEGARES } from './polegares.js';
 import { ESTILOS_RESUMO_IA, SCRIPT_RESUMO_IA } from './resumoIA.js';
 import { ESTILOS_ANALISE_PECA_IA, SCRIPT_ANALISE_PECA_IA } from './analisePecaIA.js';
-import { ESTILOS_ANALISE_PROCESSO_IA, SCRIPT_ANALISE_PROCESSO_IA } from './analiseProcessoIA.js';
+import {
+  ESTILOS_ANALISE_PROCESSO_IA,
+  SCRIPT_ANALISE_PROCESSO_IA,
+} from './analiseProcessoIA.js';
 import { ESTILOS_DRIVE, SCRIPT_DRIVE } from './drive.js';
 import { ESTILOS_CUSTOS, SCRIPT_CUSTOS } from './custos.js';
 import { ESTILOS_CUSTOS_CLIENTE, SCRIPT_CUSTOS_CLIENTE } from './custosPorCliente.js';
@@ -50,7 +53,9 @@ export const SCRIPT_TEMA =
   "if(t==='claro'||t==='escuro')document.documentElement.setAttribute('data-tema',t)}catch(e){}";
 
 export const ICONES = {
-  sino: icone('<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>'),
+  sino: icone(
+    '<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>',
+  ),
   pasta: icone(
     '<path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/>',
   ),
@@ -60,15 +65,27 @@ export const ICONES = {
   custos: icone(
     '<circle cx="12" cy="12" r="9"/><path d="M14.8 9.2c-.5-.8-1.5-1.2-2.8-1.2-1.6 0-2.7.8-2.7 2s1 1.7 2.7 2c1.7.3 2.9.8 2.9 2.1 0 1.2-1.2 2-2.9 2-1.4 0-2.5-.5-3-1.4M12 6.5V8m0 8v1.5"/>',
   ),
+  // Duas pessoas (v0.78.0): a aba Equipe, só do titular com a equipe ligada.
+  equipe: icone(
+    '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><path d="M16 4.6a3.5 3.5 0 0 1 0 6.8"/><path d="M18 14.2a6.5 6.5 0 0 1 3.5 5.8"/>',
+  ),
   lupa: icone('<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>'),
-  olho: icone('<path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/>'),
-  chave: icone('<circle cx="7.5" cy="15.5" r="5.5"/><path d="m21 2-9.6 9.6"/><path d="m15.5 7.5 3 3L22 7l-3-3"/>'),
+  olho: icone(
+    '<path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/>',
+  ),
+  chave: icone(
+    '<circle cx="7.5" cy="15.5" r="5.5"/><path d="m21 2-9.6 9.6"/><path d="m15.5 7.5 3 3L22 7l-3-3"/>',
+  ),
   pessoa: icone('<circle cx="12" cy="8" r="4"/><path d="M20 21a8 8 0 0 0-16 0"/>'),
-  tema: icone('<circle cx="12" cy="12" r="9"/><path d="M12 3v18"/><path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor"/>'),
+  tema: icone(
+    '<circle cx="12" cy="12" r="9"/><path d="M12 3v18"/><path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor"/>',
+  ),
   instalar: icone(
     '<rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M12 7v7"/><path d="m9 11 3 3 3-3"/><path d="M10.5 18.5h3"/>',
   ),
-  sair: icone('<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/>'),
+  sair: icone(
+    '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/>',
+  ),
 } as const;
 
 /**
@@ -120,6 +137,7 @@ export function paginaConsole(versao: string): string {
       <button id="nav-processos">${ICONES.pasta}<span>Meus processos</span> <span class="cont" id="cont-processos"></span></button>
       <button id="nav-calendario">${ICONES.calendario}<span>Calendário</span></button>
       <button id="nav-custos">${ICONES.custos}<span>Custos</span></button>
+      <button id="nav-equipe" class="oculto">${ICONES.equipe}<span>Equipe</span></button>
       <button id="nav-buscar">${ICONES.lupa}<span>Buscar</span></button>
       <button id="nav-vigilancia">${ICONES.olho}<span>Vigilância</span></button>
       <button id="nav-credenciais">${ICONES.chave}<span>Meus acessos</span></button>

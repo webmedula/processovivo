@@ -219,7 +219,7 @@ function vazio(icone,titulo,texto,acao){
 
 /* ---------------- chrome ---------------- */
 function pintarNav(){
-  ['novidades','processos','calendario','custos','buscar','vigilancia','credenciais','conta'].forEach(function(a){
+  ['novidades','processos','calendario','custos','equipe','buscar','vigilancia','credenciais','conta'].forEach(function(a){
     var b=$('nav-'+a); if(b)b.classList.toggle('ativo',estado.aba===a&&!estado.detalhe)});
 }
 function atualizarBolha(){
@@ -2041,7 +2041,7 @@ function verConta(){
       '<div><label class="rotulo" for="s-nova">Senha nova</label>'+
       '<input id="s-nova" type="password" autocomplete="new-password"></div>'+
       '<div style="align-self:end"><button class="bt bt2" id="s-salvar">Trocar</button></div>'+
-    '</div><div id="s-aviso"></div></div><div id="g-cartao"></div><div id="eq-cartao"></div>';if(window.__pvPagamento)window.__pvPagamento.ligar();if(window.__pvLoginGoogle)window.__pvLoginGoogle.cartao();if(window.__pvEquipe)window.__pvEquipe.cartao();// ui/pagamento.ts, ui/loginGoogle.ts, ui/equipe.ts
+    '</div><div id="s-aviso"></div></div><div id="g-cartao"></div><div id="eq-atalho"></div>';if(window.__pvPagamento)window.__pvPagamento.ligar();if(window.__pvLoginGoogle)window.__pvLoginGoogle.cartao();if(window.__pvEquipe)window.__pvEquipe.atalho();// ui/pagamento.ts, ui/loginGoogle.ts, ui/equipe.ts
 
   $('p-salvar').addEventListener('click',function(){
     var oab=$('p-oab').value.trim(), uf=$('p-uf').value.trim().toUpperCase();
@@ -2197,7 +2197,7 @@ function render(){
   if(estado.aba==='vigilancia')return verVigilancia();
   if(estado.aba==='credenciais')return verCredenciais();
   if(estado.aba==='conta')return verConta();
-  if(estado.aba==='calendario'&&window.__pvCalendario)return window.__pvCalendario.ver($('conteudo'));if(estado.aba==='custos'&&window.__pvCustosCliente)return window.__pvCustosCliente.ver($('conteudo'));// ui/calendario.ts, ui/custosPorCliente.ts
+  if(estado.aba==='calendario'&&window.__pvCalendario)return window.__pvCalendario.ver($('conteudo'));if(estado.aba==='custos'&&window.__pvCustosCliente)return window.__pvCustosCliente.ver($('conteudo'));if(estado.aba==='equipe'&&window.__pvEquipe)return window.__pvEquipe.ver($('conteudo'));// ui/calendario.ts, ui/custosPorCliente.ts, ui/equipe.ts
   return verBuscar();
 }
 
@@ -2271,7 +2271,7 @@ function iniciar(){
   });
 }
 
-['novidades','processos','calendario','custos','buscar','vigilancia','credenciais','conta'].forEach(function(a){
+['novidades','processos','calendario','custos','equipe','buscar','vigilancia','credenciais','conta'].forEach(function(a){
   var b=$('nav-'+a); if(b)b.addEventListener('click',function(){ir(a)})});
 
 $('sair').addEventListener('click',function(){

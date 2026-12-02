@@ -13,8 +13,8 @@ import { aplicacaoDeTeste } from '../helpers/aplicacao.js';
 import { ProviderFalso, umProcesso } from '../helpers/fabricas.js';
 
 /*
- * Equipe do escritório (v0.74.0) NUM NAVEGADOR: o titular convida e escolhe os processos em
- * "Minha conta"; o estagiário abre o link, cria a senha e entra vendo só o que é dele, sem os
+ * Equipe do escritório (v0.74.0) NUM NAVEGADOR: o titular convida e escolhe os processos na
+ * aba "Equipe" (v0.78.0; até a 0.77.0 era um cartão em "Minha conta"); o estagiário abre o link, cria a senha e entra vendo só o que é dele, sem os
  * itens do menu que o servidor recusaria. Servidor e console reais, contas e números sintéticos.
  */
 const sem = CHROMIUM === undefined;
@@ -136,7 +136,7 @@ describe.skipIf(sem)('Equipe do escritório, no navegador', { timeout: 120_000 }
 
   /** O titular convida pela tela e devolve o link que a tela mostrou. */
   async function convidarPelaTela(page: Page): Promise<string> {
-    await page.goto(`${url}/#/conta`);
+    await page.goto(`${url}/#/equipe`);
     await esperarConsolePronto(page);
     await page.locator('#eq-email').fill('estagiario@escritorio.test');
     await page.locator('#eq-convidar').click();
@@ -200,6 +200,58 @@ describe.skipIf(sem)('Equipe do escritório, no navegador', { timeout: 120_000 }
       PROCESSO_A,
     );
     expect(await est.locator('#conteudo').innerText()).not.toContain(PROCESSO_B);
+  });
+
+  it('aba Equipe: item no menu do titular, atalho em Minha conta e nada disso para o estagiário', async () => {
+    const cookie = await subir();
+    const titular = await pagina(cookie);
+    await titular.goto(`${url}/#/processos`);
+    await esperarConsolePronto(titular);
+    const item = titular.locator('#nav-equipe');
+    await item.waitFor({ state: 'visible' });
+    await item.click();
+    await titular.locator('#eq-email').waitFor();
+    expect(new URL(titular.url()).hash).toBe('#/equipe');
+    expect(await titular.title()).toContain('Equipe');
+    expect(await item.getAttribute('class')).toContain('ativo');
+    expect(await axe(titular, '#conteudo')).toEqual([]);
+
+    // Minha conta tem só o atalho, que leva à aba.
+    await titular.goto(`${url}/#/conta`);
+    await esperarConsolePronto(titular);
+    await titular.locator('#eq-ir').waitFor();
+    expect(await titular.locator('#eq-email').count()).toBe(0);
+    await titular.locator('#eq-ir').click();
+    await titular.locator('#eq-email').waitFor();
+    expect(new URL(titular.url()).hash).toBe('#/equipe');
+
+    // F5 na aba volta à aba.
+    await titular.reload();
+    await esperarConsolePronto(titular);
+    await titular.locator('#eq-email').waitFor();
+
+    // O estagiário não vê o item e, pelo endereço, lê a frase fixa.
+    const link = await convidarPelaTela(titular);
+    const est = await pagina(undefined);
+    await est.goto(link.replace(/^https?:\/\/[^/]+/, url));
+    await est.locator('#eq-c-nome').waitFor();
+    await est.locator('#eq-c-nome').fill('Estagiário Um');
+    await est.locator('#eq-c-senha').fill(SENHA);
+    await est.locator('#eq-c-aceitar').click();
+    await est.waitForFunction(() => !document.getElementById('eq-convite'));
+    await esperarConsolePronto(est);
+    await est.waitForFunction(() =>
+      document.documentElement.classList.contains('pv-membro'),
+    );
+    expect(await est.locator('#nav-equipe').isVisible()).toBe(false);
+    await est.goto(`${url}/#/equipe`);
+    await esperarConsolePronto(est);
+    await est.waitForFunction(() =>
+      (document.getElementById('eq-cartao')?.textContent ?? '').includes(
+        'não está disponível',
+      ),
+    );
+    expect(await est.locator('#eq-email').count()).toBe(0);
   });
 
   it('acessibilidade e largura: tela de aceite e cartão da equipe, claro e escuro', async () => {
@@ -270,7 +322,7 @@ describe.skipIf(sem)('Equipe do escritório, no navegador', { timeout: 120_000 }
 
     // As caixas no celular e no escuro: contraste, nome acessível e sem rolagem lateral.
     const celular = await pagina(cookie, 390, true);
-    await celular.goto(`${url}/#/conta`);
+    await celular.goto(`${url}/#/equipe`);
     await esperarConsolePronto(celular);
     await celular.locator('[data-eq-area="custos"]').waitFor();
     expect(await axe(celular, '#eq-cartao')).toEqual([]);

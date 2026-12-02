@@ -5,9 +5,11 @@
  * - **aceitar o convite**: o link chega como `/?convite=<token>`; o token é lido UMA vez e
  *   apagado da barra na hora (`replaceState`, como o `?recuperar=`), e a tela de aceite abre
  *   por cima de tudo. Aceitar abre a sessão do estagiário e recarrega a página;
- * - **o cartão "Equipe" em "Minha conta"** (só o titular, só com o recurso ligado): convidar por
- *   e-mail, copiar o link (vale uma vez, 7 dias), cancelar convite, escolher os processos de cada
- *   estagiário e encerrar o acesso;
+ * - **a aba "Equipe" do menu** (v0.78.0; só o titular, só com o recurso ligado — `gerencia` em
+ *   `GET /v1/equipe/eu` mostra o item): convidar por e-mail, copiar o link (vale uma vez, 7 dias),
+ *   cancelar convite, escolher os processos e as áreas de cada estagiário e encerrar o acesso.
+ *   Até a 0.77.0 isso era um cartão em "Minha conta"; lá ficou só um atalho (`atalho`). A aba é a
+ *   casa de tudo o que vier sobre equipe;
  * - **o modo estagiário**: `GET /v1/equipe/eu` diz se a sessão é de estagiário; a página ganha a
  *   classe `pv-membro`, que esconde o que ele não usa (Buscar, Vigilância, Meus acessos,
  *   acompanhar/deixar de acompanhar) e uma faixa diz de qual escritório ele é. Calendário e
@@ -23,7 +25,7 @@ export const ESTILOS_EQUIPE = `
 .pv-membro:not(.pv-area-calendario) #nav-calendario,
 .pv-membro:not(.pv-area-custos) #nav-custos,.pv-membro:not(.pv-area-custos) #cust-abrir,
 .pv-membro #cal-assinar,.pv-membro #cal-feed,.pv-membro #nav-buscar,
-.pv-membro #nav-vigilancia,.pv-membro #nav-credenciais,.pv-membro #acompanhar,
+.pv-membro #nav-vigilancia,.pv-membro #nav-equipe,.pv-membro #nav-credenciais,.pv-membro #acompanhar,
 .pv-membro #parar,.pv-membro #bt-lote,.pv-membro #sincronizar,.pv-membro #ir-buscar,
 .pv-membro #ir-cred{display:none!important}
 .eq-areas{display:flex;flex-wrap:wrap;gap:6px 18px;margin:8px 0 2px;padding:0;border:0;min-width:0}
@@ -53,6 +55,8 @@ export const ESTILOS_EQUIPE = `
   display:flex;align-items:flex-start;justify-content:center;padding:48px 16px}
 .eq-sobre .cartao{width:100%;max-width:440px}
 .eq-msg{margin-top:10px;font-size:13.5px}
+.eq-aba{max-width:880px}
+.eq-aba .eq-tit{margin:0 0 12px;font-size:22px}
 .eq-msg.erro{color:var(--erro)}
 .eq-msg.ok{color:var(--verde-tinta)}
 `;
@@ -172,6 +176,7 @@ window.__pvAoIniciar=function(){
     eu=r||null;
     var raiz=document.documentElement,ehMembro=!!(eu&&eu.membro);
     raiz.classList.toggle('pv-membro',ehMembro);
+    var nav=$('nav-equipe');if(nav)nav.classList.toggle('oculto',ehMembro||!(eu&&eu.gerencia===true));
     var liberadas=ehMembro&&eu.areas?eu.areas:[];
     Object.keys(AREAS).forEach(function(a){raiz.classList.toggle('pv-area-'+a,liberadas.indexOf(a)>=0)});
     if(eu&&eu.membro){
@@ -182,18 +187,44 @@ window.__pvAoIniciar=function(){
   }).catch(function(){});
 };
 
-/* ---------- o cartão "Equipe" em Minha conta ---------- */
+/* ---------- a aba "Equipe" (e o atalho em Minha conta) ---------- */
 var linkNovo=null;   /* {email, link} do último convite criado, só na memória */
 var editando=null;   /* id do estagiário cujos processos estão abertos */
 
 function reaisEq(c){return (c/100).toLocaleString('pt-BR',{style:'currency',currency:'BRL'})}
 
+var INDISPONIVEL='<div class="cartao"><div class="nota">A equipe não está disponível para esta conta.</div></div>';
+
+/* A aba: título fixo e o painel da equipe. Quem chegar por endereço sem poder gerenciar lê a frase fixa. */
+function ver(alvo){
+  alvo.innerHTML='<div class="eq-aba"><h2 class="eq-tit" id="eq-tit" tabindex="-1">Equipe</h2>'+
+    '<div id="eq-cartao"><div class="nota">Carregando…</div></div></div>';
+  if(eu&&eu.membro){$('eq-cartao').innerHTML=INDISPONIVEL;return}
+  cartao();
+}
+
+/* Em Minha conta fica só o caminho para a aba (o cartão morava ali até a 0.77.0). */
+function atalho(){
+  var alvo=$('eq-atalho');if(!alvo)return;
+  pv().api('/v1/equipe').then(function(r){
+    alvo=$('eq-atalho');
+    if(!alvo||!r||r.disponivel!==true){if(alvo)alvo.innerHTML='';return}
+    var n=r.membros.length;
+    alvo.innerHTML='<div class="cartao"><h3 class="sec">Equipe</h3>'+
+      '<div class="nota">'+(n===0?'Ninguém na equipe ainda.':(n===1?'1 pessoa':n+' pessoas')+' na equipe.')+
+      ' Convites, processos e áreas de cada pessoa ficam na aba Equipe.</div>'+
+      '<div style="margin-top:10px"><button type="button" class="bt bt2" id="eq-ir">Abrir a Equipe</button></div></div>';
+    $('eq-ir').addEventListener('click',function(){if(window.__processovivo_ir)window.__processovivo_ir('equipe')});
+  }).catch(function(){});
+}
+
 function cartao(){
   var alvo=$('eq-cartao');if(!alvo)return;
   pv().api('/v1/equipe').then(function(r){
     alvo=$('eq-cartao');
-    if(!alvo||!r||r.disponivel!==true){if(alvo)alvo.innerHTML='';return}
-    var h='<div class="cartao"><h3 class="sec">Equipe</h3>'+
+    if(!alvo)return;
+    if(!r||r.disponivel!==true){alvo.innerHTML=INDISPONIVEL;return}
+    var h='<div class="cartao"><h3 class="sec">Pessoas da equipe</h3>'+
       '<div class="nota">Convide estagiários e escolha os processos que cada um acompanha. '+
       'Eles veem só esses processos, usam as peças e a IA pelo seu acesso ao tribunal (sem ver a sua senha) '+
       'e recebem o e-mail de atualizações dos processos deles. Calendário, custos e assinatura ficam fechados até você liberar '+
@@ -235,7 +266,11 @@ function cartao(){
     alvo.querySelectorAll('[data-eq]').forEach(function(b){b.addEventListener('click',acao)});
     alvo.querySelectorAll('[data-eq-area]').forEach(function(c){c.addEventListener('change',mudarArea)});
     if(editando&&$('eq-proc'))abrirProcessos(editando);
-  }).catch(function(){});
+  }).catch(function(e){
+    var a=$('eq-cartao');if(!a)return;
+    a.innerHTML=e&&(e.status===403||e.status===404)?INDISPONIVEL
+      :'<div class="cartao"><div class="eq-msg erro" role="status">Não foi possível carregar a equipe agora.</div></div>';
+  });
 }
 
 /* Uma caixa por área. Marcar ou desmarcar grava na hora (o conjunto inteiro da pessoa). */
@@ -362,6 +397,6 @@ function abrirProcessos(id){
   });
 }
 
-window.__pvEquipe={cartao:cartao,membro:function(){return !!(eu&&eu.membro)}};
+window.__pvEquipe={ver:ver,atalho:atalho,cartao:cartao,membro:function(){return !!(eu&&eu.membro)}};
 })();
 `;
