@@ -388,6 +388,7 @@ node scripts/ia-pecas-uso.mjs                                             # aná
 node scripts/pecas-medir-texto.mjs                                         # camada de texto das peças guardadas (v0.53.0), só leitura, só agregados
 node scripts/diagnostico-resumo.mjs <número do processo>                    # por que o resumo leu (ou não) o ato mais recente (v0.54.0), só leitura, só números
 node scripts/sonda-mni-pje.mjs --url=<serviço MNI> --processo=<CNJ>        # sonda do MNI do PJe/TRT18 (v0.59.0): SÓ leitura, 1 tentativa; credencial sem eco ou por SONDA_MNI_CPF/_SENHA
+node scripts/sonda-projudi-publico.mjs [--limite=10]                       # sonda do webservice PÚBLICO do Projudi/TJGO (v0.79.0): só leitura, para na 1ª recusa, saída só de números
 node scripts/ia-comparar-modelos.mjs --tarefa=resumo                         # resumo-1.1.0 × 1.2.0 (v0.56.0; a 1.0.0 por --versoes; sintéticos): estima; --executar roda
 npm run build && node scripts/diagnostico-providencia.mjs --lista-filtro   # sonda (v0.37.6), só leitura
 node scripts/diagnostico-providencia.mjs --numeros=<n1,n2> --mostrar        # por que cada um aparece ou não
@@ -993,6 +994,7 @@ Não são detalhes — moldam o código.
   (7) **Painel:** a versão 1 **segue a função "peça"** (interruptor e modelo) e não tem instruções editáveis; o teste obrigatório da Fase B mede a peça, não a síntese. **Antes de dar à síntese função própria no painel,
   atualize este arquivo.** (8) **Tela** `ui/analiseProcessoIA.ts` (diálogo modal na Pasta; o atalho "Marcar peças principais" é `pecasPrincipais`, autocontida e injetada por `toString()`, e **não
   marca laudo**). Comparador `--tarefa=processo` (8 processos sintéticos em `tests/fixtures/ia-processo`).
+- **Sonda do webservice público do Projudi (`ServicosPublicos`): só leitura, uma chamada por vez, para na primeira recusa, saída só de números** (v0.79.0, decisão do dono de 04/12/2026; **nenhuma fonte nova na cadeia**, sem tela, rota, banco nem variável). O TJGO documenta em `transparencia.tjgo.jus.br/ti-comunicacoes/acesso-automatizado` um GET público, sem credencial e sem Turnstile (o Turnstile da regra do CAPTCHA é da consulta da tela, `BuscaProcesso`): `PaginaAtual=2` dados (número → `idProcesso` + `hashProcesso`, partes, `segredoJustica` "Sim"/"Não"), `3` movimentações (`a`=id, `b`=hash; todas numa página, ordem crescente, `dd/mm/aaaa hh:mm:ss`), `4` pendências (`dataLimite`, audiências) e `5` responsáveis (nunca chamado). XML ISO-8859-1; processo inexistente = `<processos>` vazio com 200; o tipo da pendência pode trazer NOME de pessoa. Limites de uso não publicados. **Antes de transformar isso em fonte, atualize este item** (rate limiter nosso, segredo de justiça fora, partes fora do retrato compartilhado, e a pergunta ao TJGO sobre o limite aceito).
 - **Sonda do MNI do PJe (TRT18): só leitura, tentativa única, nunca gera ciência, credencial só em tempo de execução, saída só agregada** (v0.59.0, decisão do dono; teste de viabilidade — **nenhum recurso para
   clientes**, sem tela, rota, plano, IA, política, termo, `Agendador`, cofre ou banco). (1) `scripts/sonda-mni-pje.mjs` (lógica em `src/main/sonda/sondaMniPje.ts` e `comandoSondaMniPje.ts`) usa o `MniAdapter` com `consultarProcessoBruto`, que monta
   SÓ `consultarProcesso`; `OPERACOES_PERMITIDAS` tem uma entrada e **há teste que falha se crescer**. A sonda não importa o montador de envelopes. (2) **Nunca ciência nem prazo:** `consultarAvisosPendentes` e `consultarTeorComunicacao` não são chamadas
@@ -2420,6 +2422,7 @@ teste e carência** (v0.28.0), **visual novo a partir do logo** (v0.29.0),
 **equipe: o advogado libera Calendário, Custos e Assinatura por pessoa; calendário e custos só dos processos dela** (v0.76.0),
 **estagiário cobrado à parte: R$ 50 por mês por estagiário ativo, editável no /admin, somado ao checkout e ajustado na recorrência quando a equipe muda** (v0.77.0),
 **equipe em aba própria no menu (só para o titular), com atalho em Minha conta** (v0.78.0),
+**sonda só de leitura do webservice público do Projudi/TJGO, para medir antes de virar fonte** (v0.79.0),
 Dockerfile multi-stage, CI, 4400+ testes.
 
 **Pasta digital (v0.33.0, backend):** `GET /v1/processos/:numero/pasta` (lista +
