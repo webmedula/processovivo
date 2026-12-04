@@ -878,6 +878,27 @@ consultas do mesmo processo, **para na primeira recusa** e não consulta avisos 
 5. **Depois:** apague o que digitou no histórico do Console (se usou variável) e não guarde a saída fora do ambiente do serviço
    sem conferir: ela não tem dado do processo, mas o responsável deve ler antes de repassar.
 
+## Sonda do webservice público do Projudi, só leitura (v0.79.0)
+
+O TJGO publica um webservice **público** do Projudi ("Acesso Automatizado por Sistemas Externos", página
+`transparencia.tjgo.jus.br/ti-comunicacoes/acesso-automatizado`): sem senha e sem captcha, só com o número do processo.
+A sonda mede se vale usar como fonte. **Não é recurso para clientes** e não muda nada no sistema: lê o banco só para leitura,
+não grava nada, não usa senha de ninguém, faz uma chamada por vez (3 s entre elas), não repete e **para na primeira recusa**.
+
+1. **No Console do serviço (Easypanel):**
+
+   ```bash
+   node scripts/sonda-projudi-publico.mjs
+   ```
+
+   Lê 10 processos do TJGO acompanhados (os sincronizados mais recentemente). Para mais: `--limite=20` (máximo 30).
+   Processo em segredo de justiça não é consultado.
+2. **Como ler:** a saída traz só números: tempo e tamanho de cada consulta, quantos processos têm no Projudi movimentação
+   mais nova do que a que o sistema já guarda (e há quantos dias), e quantas pendências trazem "data limite". Nenhum número de
+   processo, nome ou texto de movimentação aparece.
+3. **Se aparecer "PAROU antes do fim"** com 403, 429 ou "não era o XML do serviço": não rode de novo. É o tribunal dizendo
+   não; avise o responsável, que deve falar com o TJGO (eng.software@tjgo.jus.br) antes de qualquer nova tentativa.
+
 ## Plano IA à venda (v0.50.0)
 
 O plano IA (Peças + análise com IA) é vendido pelo mesmo caminho dos outros: site, app e checkout do Mercado Pago.

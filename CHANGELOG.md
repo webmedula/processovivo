@@ -9,6 +9,15 @@ na raiz do projeto, ou o campo `versao` na resposta de `GET /health`.
 
 ---
 
+## [0.79.0] — 2026-12-04
+
+Sonda do webservice público do Projudi/TJGO (pedido do dono, 04/12/2026: medir antes de decidir se vira fonte). **Nada muda para o usuário final**: sem tela, rota, banco, variável de ambiente, dependência ou fonte nova na cadeia.
+
+### Novo
+- **`scripts/sonda-projudi-publico.mjs`** (lógica em `src/main/sonda/sondaProjudiPublico.ts` e `comandoSondaProjudiPublico.ts`): lê até 30 processos do TJGO acompanhados (padrão 10) no `ServicosPublicos` do Projudi, o "Acesso Automatizado por Sistemas Externos" que o TJGO documenta (GET público, sem credencial nem captcha). Usa só três operações: dados (`PaginaAtual=2`), movimentações (`3`) e pendências (`4`); a de responsáveis não é chamada.
+- **Só leitura e educada:** banco aberto com `readOnly` + `query_only`, nada gravado, uma chamada por vez com pausa (3 s, mínimo 2 s), sem repetição, e a rodada inteira para no primeiro 403, 429, 5xx, resposta que não é o XML do serviço, rede ou tempo esgotado. Processo em segredo de justiça no retrato não é consultado; o que o Projudi disser em segredo para na consulta de dados.
+- **Saída só de números:** tempo (p50/p95/máximo) e tamanho por operação; movimentações no Projudi × no retrato; quantos processos têm movimentação mais nova que a mais recente do retrato (e há quantos dias); pendências com "data limite" preenchida. Nenhum número de processo, nome, texto, id ou hash do Projudi (teste com sentinelas).
+
 ## [0.78.0] — 2026-12-01
 
 Equipe em aba própria no menu (pedido do dono, 01/12/2026: fica mais simples de achar e abre espaço para o que vier sobre equipes).
