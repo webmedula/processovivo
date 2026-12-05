@@ -1,9 +1,11 @@
 import { mkdtempSync, rmSync } from 'node:fs';
+import { DatabaseSync } from 'node:sqlite';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { abrirBanco } from '../../src/infrastructure/persistencia/sqlite/banco.js';
 import {
+  amostraDoBanco,
   executarComandoSondaProjudiPublico,
   lerArgumentos,
   retratoDe,
@@ -302,6 +304,9 @@ describe('execução da sonda', () => {
             ['2026-11-25', 1],
             ['2026-11-26', 1],
           ]),
+          // A lista completa foi lida depois do ato do dia 20 e antes do ato do dia 3.
+          leituraCompletaEm: new Date('2026-11-30T12:00:00.000Z'),
+          verificadoEm: new Date('2026-12-04T12:00:00.000Z'),
         }),
       ],
       dep,
@@ -314,10 +319,18 @@ describe('execução da sonda', () => {
     expect(f.atosComMaisDeDoisDias).toBe(1);
     expect(f.tipos).toEqual({ 'bloqueada ou não disponível': 1, outro: 1 });
     expect(f.sobrandoNoMni).toBe(1);
+    expect(f.causa).toEqual({
+      leituraCompletaDepois: 1,
+      varreduraDepoisSemLeitura: 1,
+      semVerificacaoDepois: 0,
+      semDataDeLeitura: 0,
+    });
     expect(r.movimentacoes.tiposDasMaisNovas).toEqual({ outro: 1 });
     const texto = linhasDoRelatorio(r, 3000).join('\n');
     expect(texto).toContain('atos que faltam: 2 (1 com mais de 2 dias)');
     expect(texto).toContain('bloqueada ou não disponível 1');
+    expect(texto).toContain('foi lida DEPOIS do ato e não o trouxe: 1');
+    expect(texto).toContain('o atalho "mudou?" não percebeu): 1');
     expect(texto).not.toContain(SENTINELA_NOME);
     expect(texto).not.toContain(SENTINELA_TEXTO);
     expect(texto).not.toContain('Petição');
@@ -404,6 +417,38 @@ describe('comando', () => {
     expect(String(lerArgumentos(['--limite=abc']))).not.toContain('abc');
   });
 
+  it('a amostra leva a data da última leitura completa e da última verificação; sem a tabela, segue sem ela', () => {
+    const db = new DatabaseSync(':memory:');
+    db.exec(
+      'CREATE TABLE acompanhamentos (workspace TEXT, numero TEXT, tribunal TEXT, processo TEXT, sincronizado_em TEXT)',
+    );
+    db.prepare('INSERT INTO acompanhamentos VALUES (?, ?, ?, ?, ?)').run(
+      'w1',
+      '1',
+      'TJGO',
+      JSON.stringify({ segredoJustica: false, movimentacoes: [] }),
+      '2026-12-04T10:00:00.000Z',
+    );
+    expect(amostraDoBanco(db, 5)[0]?.leituraCompletaEm).toBeUndefined();
+    db.exec(
+      'CREATE TABLE pasta_listagens (workspace TEXT, numero TEXT, listada_em TEXT)',
+    );
+    db.prepare('INSERT INTO pasta_listagens VALUES (?, ?, ?)').run(
+      'w1',
+      '1',
+      '2026-12-01T10:00:00.000Z',
+    );
+    db.prepare('INSERT INTO pasta_listagens VALUES (?, ?, ?)').run(
+      'outra',
+      '1',
+      '2026-12-03T10:00:00.000Z',
+    );
+    const [r] = amostraDoBanco(db, 5);
+    expect(r?.leituraCompletaEm?.toISOString()).toBe('2026-12-01T10:00:00.000Z');
+    expect(r?.verificadoEm?.toISOString()).toBe('2026-12-04T10:00:00.000Z');
+    db.close();
+  });
+
   it('retrato ilegível ou sem segredo explícito conta como sigiloso', () => {
     expect(retratoDe('1', '{quebrado').segredoJustica).toBe(true);
     const lido = retratoDe(
@@ -418,6 +463,13 @@ describe('comando', () => {
       }),
     );
     expect(lido.mniPorDia?.get('2026-12-03')).toBe(2);
+    expect(lido.leituraCompletaEm).toBeUndefined();
+    const comDatas = retratoDe('1', JSON.stringify({ movimentacoes: [] }), {
+      leituraCompletaEm: '2026-12-01T10:00:00.000Z',
+      verificadoEm: 'torta',
+    });
+    expect(comDatas.leituraCompletaEm?.toISOString()).toBe('2026-12-01T10:00:00.000Z');
+    expect(comDatas.verificadoEm).toBeUndefined();
     expect(retratoDe('1', JSON.stringify({ movimentacoes: [] })).segredoJustica).toBe(
       true,
     );

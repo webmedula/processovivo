@@ -73,7 +73,17 @@ interface ProcessoGuardado {
 }
 
 /** Converte o JSON do retrato no mínimo que a comparação usa. Retrato ilegível é tratado como SIGILOSO. */
-export function retratoDe(numero: string, json: unknown): RetratoParaComparar {
+export function retratoDe(
+  numero: string,
+  json: unknown,
+  datas: { leituraCompletaEm?: unknown; verificadoEm?: unknown } = {},
+): RetratoParaComparar {
+  const data = (v: unknown): Date | null => {
+    const t = typeof v === 'string' ? new Date(v).getTime() : NaN;
+    return Number.isNaN(t) ? null : new Date(t);
+  };
+  const leituraCompletaEm = data(datas.leituraCompletaEm);
+  const verificadoEm = data(datas.verificadoEm);
   let p: ProcessoGuardado | null;
   try {
     p = typeof json === 'string' ? (JSON.parse(json) as ProcessoGuardado) : null;
@@ -112,6 +122,8 @@ export function retratoDe(numero: string, json: unknown): RetratoParaComparar {
     maisRecente: maisRecente === null ? null : new Date(maisRecente),
     temLinhasDoMni: temMni,
     mniPorDia,
+    ...(leituraCompletaEm ? { leituraCompletaEm } : {}),
+    ...(verificadoEm ? { verificadoEm } : {}),
   };
 }
 
@@ -119,18 +131,36 @@ export function retratoDe(numero: string, json: unknown): RetratoParaComparar {
 export function amostraDoBanco(db: DatabaseSync, limite: number): RetratoParaComparar[] {
   const linhas = db
     .prepare(
-      `SELECT numero, processo, sincronizado_em FROM acompanhamentos
+      `SELECT workspace, numero, processo, sincronizado_em FROM acompanhamentos
         WHERE tribunal = 'TJGO' AND processo IS NOT NULL
         ORDER BY sincronizado_em DESC`,
     )
     .all() as Linha[];
+  // Banco anterior à Pasta digital não tem a tabela: a sonda segue, sem a data da leitura.
+  const leituraDe = (workspace: unknown, numero: string): unknown => {
+    try {
+      const l = db
+        .prepare(
+          'SELECT listada_em FROM pasta_listagens WHERE workspace = ? AND numero = ?',
+        )
+        .get(String(workspace), numero) as Linha | undefined;
+      return l?.['listada_em'];
+    } catch {
+      return undefined;
+    }
+  };
   const vistos = new Set<string>();
   const saida: RetratoParaComparar[] = [];
   for (const l of linhas) {
     const numero = String(l['numero']);
     if (vistos.has(numero)) continue;
     vistos.add(numero);
-    saida.push(retratoDe(numero, l['processo']));
+    saida.push(
+      retratoDe(numero, l['processo'], {
+        leituraCompletaEm: leituraDe(l['workspace'], numero),
+        verificadoEm: l['sincronizado_em'],
+      }),
+    );
     if (saida.length >= limite) break;
   }
   return saida;
