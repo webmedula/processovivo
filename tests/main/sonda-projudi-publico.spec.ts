@@ -13,6 +13,8 @@ import {
   lerDataDoProjudi,
   lerDados,
   lerMovimentacoes,
+  tipoDoAto,
+  diaEmSaoPaulo,
   lerPendencias,
   linhasDoRelatorio,
   numeroFormatado,
@@ -275,6 +277,62 @@ describe('execução da sonda', () => {
     },
   );
 
+  it('conta, por dia, os atos que o serviço público mostra e o MNI não trouxe, e diz o tipo', async () => {
+    const mov = (d: string, rotulo: string): string =>
+      `<Movimentacao>\n<DescricaoMovimentacao>${rotulo}</DescricaoMovimentacao>\n<Complemento>${SENTINELA_NOME}</Complemento>\n<DataRealizacao>${d}</DataRealizacao>\n</Movimentacao>`;
+    const xml = `<?xml version="1.0"?>\r\n<resposta versao='1' operacao='75'><mensagem><lista>${[
+      mov('20/11/2026 09:00:00', 'Juntada de Petição'),
+      mov('20/11/2026 15:00:00', `Movimentação Bloqueada ${SENTINELA_NOME}`),
+      mov('25/11/2026 10:00:00', 'Intimação Expedida'),
+      mov('03/12/2026 23:30:00', SENTINELA_TEXTO),
+    ].join('')}</lista></mensagem></resposta>`;
+    const { dep } = dublado({
+      '2': [ok(xmlDados())],
+      '3': [ok(xml)],
+      '4': [ok(xmlPend([]))],
+    });
+    const r = await executarSondaProjudiPublico(
+      [
+        retrato({
+          temLinhasDoMni: true,
+          maisRecente: new Date('2026-11-25T13:00:00.000Z'),
+          // O MNI trouxe um ato no dia 20 (o público tem dois), o do dia 25 e um a mais no dia 26.
+          mniPorDia: new Map([
+            ['2026-11-20', 1],
+            ['2026-11-25', 1],
+            ['2026-11-26', 1],
+          ]),
+        }),
+      ],
+      dep,
+      { pausaMs: 3000, agora: AGORA },
+    );
+    const f = r.movimentacoes.foraDoMni;
+    expect(f.processosComparados).toBe(1);
+    expect(f.processosComFalta).toBe(1);
+    expect(f.atos).toBe(2);
+    expect(f.atosComMaisDeDoisDias).toBe(1);
+    expect(f.tipos).toEqual({ 'bloqueada ou não disponível': 1, outro: 1 });
+    expect(f.sobrandoNoMni).toBe(1);
+    expect(r.movimentacoes.tiposDasMaisNovas).toEqual({ outro: 1 });
+    const texto = linhasDoRelatorio(r, 3000).join('\n');
+    expect(texto).toContain('atos que faltam: 2 (1 com mais de 2 dias)');
+    expect(texto).toContain('bloqueada ou não disponível 1');
+    expect(texto).not.toContain(SENTINELA_NOME);
+    expect(texto).not.toContain(SENTINELA_TEXTO);
+    expect(texto).not.toContain('Petição');
+  });
+
+  it('o tipo do ato sai de lista fechada: rótulo desconhecido vira "outro", nunca o texto', () => {
+    expect(tipoDoAto('JUNTADA DE PETIÇÃO')).toBe('juntada');
+    expect(tipoDoAto('Decisão Proferida')).toBe('decisão');
+    expect(tipoDoAto('Não Disponível')).toBe('bloqueada ou não disponível');
+    expect(tipoDoAto(SENTINELA_TEXTO)).toBe('outro');
+    expect(tipoDoAto('')).toBe('sem rótulo');
+    // 23:30 de Brasília ainda é o mesmo dia, embora já seja o seguinte em UTC.
+    expect(diaEmSaoPaulo(new Date('2026-12-04T02:30:00.000Z'))).toBe('2026-12-03');
+  });
+
   it('o relatório não leva número de processo, nome, texto, id nem hash do Projudi', async () => {
     const numero = numeroValido(9, '09', '0009');
     const { dep } = dublado({
@@ -348,6 +406,18 @@ describe('comando', () => {
 
   it('retrato ilegível ou sem segredo explícito conta como sigiloso', () => {
     expect(retratoDe('1', '{quebrado').segredoJustica).toBe(true);
+    const lido = retratoDe(
+      '1',
+      JSON.stringify({
+        segredoJustica: false,
+        movimentacoes: [
+          { data: '2026-12-04T02:30:00.000Z', fonte: 'mni' },
+          { data: '2026-12-03T12:00:00.000Z', fonte: 'mni' },
+          { data: '2026-12-03T12:00:00.000Z', fonte: 'datajud' },
+        ],
+      }),
+    );
+    expect(lido.mniPorDia?.get('2026-12-03')).toBe(2);
     expect(retratoDe('1', JSON.stringify({ movimentacoes: [] })).segredoJustica).toBe(
       true,
     );

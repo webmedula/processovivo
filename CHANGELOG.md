@@ -9,6 +9,14 @@ na raiz do projeto, ou o campo `versao` na resposta de `GET /health`.
 
 ---
 
+## [0.79.1] — 2026-12-05
+
+A sonda do webservice público do Projudi diz quais atos faltam (pedido do dono, 05/12/2026: em 2 processos o serviço público mostrou um ato que a varredura com senha não gravou, e o diagnóstico mostrou que a varredura está funcionando). **Nada muda para o usuário final.**
+
+### Novo
+- **Atos que o serviço público mostra e a leitura com senha (MNI) não trouxe:** nos retratos que têm linhas do MNI, a sonda compara dia a dia (São Paulo) e conta quantos atos faltam, em quantos processos, quantos têm mais de 2 dias e o contrário (o MNI tem e o público não). Por dia, e não por instante, para uma diferença de minutos entre as duas respostas não inventar falta.
+- **Tipo do ato por lista fechada** (`tipoDoAto`): "juntada", "intimação", "bloqueada ou não disponível"… e "outro" para o que não casa. O rótulo do tribunal nunca é impresso (pode trazer texto livre); há teste com sentinelas.
+
 ## [0.79.0] — 2026-12-04
 
 Sonda do webservice público do Projudi/TJGO (pedido do dono, 04/12/2026: medir antes de decidir se vira fonte). **Nada muda para o usuário final**: sem tela, rota, banco, variável de ambiente, dependência ou fonte nova na cadeia.

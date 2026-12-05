@@ -61,6 +61,11 @@ export interface RetratoParaComparar {
   readonly maisRecente: Date | null;
   /** O retrato já tem linhas lidas do Projudi pelo MNI (conta com credencial, v0.72.0). */
   readonly temLinhasDoMni: boolean;
+  /**
+   * Quantas linhas lidas do Projudi pelo MNI o retrato tem em cada dia (`AAAA-MM-DD`, São Paulo).
+   * É com isto que a sonda conta os atos que o serviço público mostra e o MNI não entregou (v0.79.1).
+   */
+  readonly mniPorDia?: ReadonlyMap<string, number>;
 }
 
 export interface OpcoesDaSonda {
@@ -103,6 +108,22 @@ export interface RelatorioDaSonda {
     readonly diasDaMaisNovaQueFalta: readonly number[];
     readonly retratosComMni: number;
     readonly datasIlegiveis: number;
+    /** O tipo (lista fechada) das movimentações mais novas que o retrato inteiro (v0.79.1). */
+    readonly tiposDasMaisNovas: Readonly<Record<string, number>>;
+    /**
+     * Só nos retratos com linhas do MNI: atos que o serviço público mostra e que faltam entre as
+     * linhas do MNI, contados por dia (o público tem N no dia, o MNI tem menos). v0.79.1.
+     */
+    readonly foraDoMni: {
+      readonly processosComparados: number;
+      readonly processosComFalta: number;
+      readonly atos: number;
+      /** Dos que faltam, os de mais de 2 dias (a varredura já teve tempo de lê-los). */
+      readonly atosComMaisDeDoisDias: number;
+      readonly tipos: Readonly<Record<string, number>>;
+      /** O contrário: linhas do MNI a mais que o público no mesmo dia. */
+      readonly sobrandoNoMni: number;
+    };
   };
   readonly pendencias: {
     readonly total: number;
@@ -168,19 +189,80 @@ export function lerDados(xml: string): DadosDoProcesso {
   return { encontrado: id !== null && hash !== null, id, hash, segredo };
 }
 
-export function lerMovimentacoes(xml: string): { datas: Date[]; ilegiveis: number } {
-  const brutas = valoresDa(xml, 'DataRealizacao');
+/**
+ * O tipo do ato numa LISTA FECHADA (v0.79.1). O rótulo do Projudi nunca sai da sonda: ele pode
+ * trazer texto livre, então a saída leva só uma destas palavras. A ordem importa: a primeira que
+ * casar vence, e o que não casa é `outro`.
+ */
+const TIPOS_DE_ATO: readonly (readonly [string, RegExp])[] = [
+  ['bloqueada ou não disponível', /bloquead|nao disponivel|indisponivel|sigil|restrit/],
+  ['intimação', /intima/],
+  ['citação', /cita[cd]/],
+  ['sentença', /sentenca|julgad|homologa/],
+  ['decisão', /decis|liminar|tutela/],
+  ['despacho', /despach|mero expediente/],
+  ['ato ordinatório', /ordinatori/],
+  ['conclusão ao juiz', /conclus/],
+  ['audiência', /audiencia|sessao/],
+  ['juntada', /juntad|juntou|peticao|protocol/],
+  ['certidão', /certid|certific/],
+  ['publicação', /publica|diario|disponibiliza/],
+  ['mandado ou carta', /mandado|carta|oficio|alvara/],
+  ['expedição ou envio', /expedi|envi|remet|remess|encaminh/],
+  ['recebimento', /receb/],
+  ['prazo', /prazo|decurso/],
+  ['leitura ou ciência', /leitura|lid[oa]|ciencia|ciente/],
+  ['distribuição', /distribu|redistribu/],
+  ['arquivamento ou baixa', /arquiv|baixa/],
+  ['suspensão', /suspens|sobrest/],
+  ['recurso', /recurso|apela|agravo|embargo/],
+  ['cálculo ou custas', /calcul|custas|guia|contador/],
+];
+
+export function tipoDoAto(descricao: string): string {
+  const d = descricao
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
+  for (const [nome, re] of TIPOS_DE_ATO) if (re.test(d)) return nome;
+  return d.trim() === '' ? 'sem rótulo' : 'outro';
+}
+
+/** Dia em São Paulo (-03:00 fixo), `AAAA-MM-DD`. */
+export function diaEmSaoPaulo(d: Date): string {
+  return new Date(d.getTime() - 3 * 3_600_000).toISOString().slice(0, 10);
+}
+
+export interface AtoDoProjudi {
+  readonly data: Date;
+  /** Da lista fechada de `tipoDoAto`; nunca o rótulo do tribunal. */
+  readonly tipo: string;
+}
+
+export function lerMovimentacoes(xml: string): {
+  datas: Date[];
+  atos: AtoDoProjudi[];
+  ilegiveis: number;
+} {
+  const blocos = valoresDa(xml, 'Movimentacao');
   const datas: Date[] = [];
+  const atos: AtoDoProjudi[] = [];
   let ilegiveis = 0;
-  for (const b of brutas) {
-    const d = lerDataDoProjudi(b);
-    if (d) datas.push(d);
-    else ilegiveis++;
+  for (const b of blocos) {
+    const d = lerDataDoProjudi(valoresDa(b, 'DataRealizacao')[0] ?? '');
+    if (!d) {
+      ilegiveis++;
+      continue;
+    }
+    datas.push(d);
+    atos.push({
+      data: d,
+      tipo: tipoDoAto(valoresDa(b, 'DescricaoMovimentacao')[0] ?? ''),
+    });
   }
-  // Contagem por <Movimentacao>: movimentação sem data também conta como existente.
-  const total = contar(xml, 'Movimentacao');
-  ilegiveis += Math.max(0, total - brutas.length);
-  return { datas, ilegiveis };
+  // Contagem por <Movimentacao>: bloco que a leitura não fechou também conta como existente.
+  ilegiveis += Math.max(0, contar(xml, 'Movimentacao') - blocos.length);
+  return { datas, atos, ilegiveis };
 }
 
 export interface ResumoDasPendencias {
@@ -288,6 +370,18 @@ export async function executarSondaProjudiPublico(
   let totalMaisNovas = 0;
   let retratosComMni = 0;
   let datasIlegiveis = 0;
+  const tiposDasMaisNovas: Record<string, number> = {};
+  const fora = {
+    processosComparados: 0,
+    processosComFalta: 0,
+    atos: 0,
+    atosComMaisDeDoisDias: 0,
+    tipos: {} as Record<string, number>,
+    sobrandoNoMni: 0,
+  };
+  const somar = (onde: Record<string, number>, tipo: string): void => {
+    onde[tipo] = (onde[tipo] ?? 0) + 1;
+  };
   const pend = {
     total: 0,
     comDataLimite: 0,
@@ -338,6 +432,37 @@ export async function executarSondaProjudiPublico(
     if (retrato.temLinhasDoMni) retratosComMni++;
     const corte = retrato.maisRecente?.getTime() ?? Number.NEGATIVE_INFINITY;
     const novas = mov.datas.filter((d) => d.getTime() > corte);
+    for (const a of mov.atos) {
+      if (a.data.getTime() > corte) somar(tiposDasMaisNovas, a.tipo);
+    }
+    if (retrato.temLinhasDoMni && retrato.mniPorDia) {
+      // Por dia, e não por instante: não sabemos se as duas respostas do tribunal trazem a mesma
+      // hora, e um minuto de diferença inventaria falta. Por dia, a conta é a mais cautelosa.
+      fora.processosComparados++;
+      const porDia = new Map<string, AtoDoProjudi[]>();
+      for (const a of mov.atos) {
+        const dia = diaEmSaoPaulo(a.data);
+        porDia.set(dia, [...(porDia.get(dia) ?? []), a]);
+      }
+      let faltou = false;
+      for (const [dia, doDia] of porDia) {
+        const falta = doDia.length - (retrato.mniPorDia.get(dia) ?? 0);
+        if (falta <= 0) continue;
+        faltou = true;
+        fora.atos += falta;
+        // Quais do dia faltam não dá para saber: contam os últimos do dia, na ordem do tribunal.
+        for (const a of doDia.slice(-falta)) {
+          somar(fora.tipos, a.tipo);
+          if (opcoes.agora.getTime() - a.data.getTime() > 2 * DIA_MS)
+            fora.atosComMaisDeDoisDias++;
+        }
+      }
+      if (faltou) fora.processosComFalta++;
+      for (const [dia, n] of retrato.mniPorDia) {
+        const sobra = n - (porDia.get(dia)?.length ?? 0);
+        if (sobra > 0) fora.sobrandoNoMni += sobra;
+      }
+    }
     if (novas.length > 0) {
       processosComMaisNovas++;
       if (!retrato.temLinhasDoMni) processosComMaisNovasSemMni++;
@@ -372,6 +497,8 @@ export async function executarSondaProjudiPublico(
       diasDaMaisNovaQueFalta: diasDaMaisNova,
       retratosComMni,
       datasIlegiveis,
+      tiposDasMaisNovas,
+      foraDoMni: fora,
     },
     pendencias: pend,
   };
@@ -396,6 +523,12 @@ const n0 = (v: number | undefined): string =>
   v === undefined ? '—' : String(Math.round(v));
 const n1 = (v: number | undefined): string =>
   v === undefined ? '—' : (Math.round(v * 10) / 10).toFixed(1).replace('.', ',');
+/** "juntada 3 · intimação 1": só palavras da lista fechada e contagens. */
+const tiposEmLinha = (t: Readonly<Record<string, number>>): string =>
+  Object.entries(t)
+    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+    .map(([tipo, n]) => `${tipo} ${n}`)
+    .join(' · ') || '—';
 const pct = (parte: number, todo: number): string =>
   todo === 0 ? '—' : `${n1((parte / todo) * 100)}%`;
 
@@ -443,6 +576,27 @@ export function linhasDoRelatorio(r: RelatorioDaSonda, pausaMs: number): string[
   linhas.push(
     `  retratos que já têm linhas do Projudi pelo MNI: ${m.retratosComMni} · datas que a sonda não soube ler: ${m.datasIlegiveis}`,
   );
+  if (m.totalMaisNovas > 0) {
+    linhas.push(
+      `  tipo das mais novas que o retrato: ${tiposEmLinha(m.tiposDasMaisNovas)}`,
+    );
+  }
+  const f = m.foraDoMni;
+  linhas.push('');
+  linhas.push(
+    'Atos que o serviço público mostra e a leitura com senha (MNI) não trouxe (contados por dia):',
+  );
+  if (f.processosComparados === 0) {
+    linhas.push(
+      '  nenhum processo da amostra tem leitura do Projudi pelo MNI para comparar.',
+    );
+  } else {
+    linhas.push(
+      `  processos comparados: ${f.processosComparados} · com ato faltando: ${f.processosComFalta} · atos que faltam: ${f.atos} (${f.atosComMaisDeDoisDias} com mais de 2 dias)`,
+    );
+    if (f.atos > 0) linhas.push(`  tipo dos que faltam: ${tiposEmLinha(f.tipos)}`);
+    linhas.push(`  o contrário (o MNI tem e o serviço público não): ${f.sobrandoNoMni}`);
+  }
   const p = r.pendencias;
   linhas.push('');
   linhas.push(
