@@ -893,6 +893,8 @@ não grava nada, não usa senha de ninguém, faz uma chamada por vez (3 s entre 
 
    Lê 10 processos do TJGO acompanhados (os sincronizados mais recentemente). Para mais: `--limite=20` (máximo 30).
    Processo em segredo de justiça não é consultado.
+   Desde a v0.79.1 a saída traz também o bloco "Atos que o serviço público mostra e a leitura com senha (MNI) não trouxe":
+   quantos faltam, em quantos processos, e o tipo deles (palavras de uma lista fixa, nunca o texto do tribunal).
 2. **Como ler:** a saída traz só números: tempo e tamanho de cada consulta, quantos processos têm no Projudi movimentação
    mais nova do que a que o sistema já guarda (e há quantos dias), e quantas pendências trazem "data limite". Nenhum número de
    processo, nome ou texto de movimentação aparece.

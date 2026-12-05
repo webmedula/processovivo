@@ -1,6 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite';
 import { abrirSomenteLeitura } from '../../infrastructure/persistencia/diagnosticoDeProvidencia.js';
 import {
+  diaEmSaoPaulo,
   executarSondaProjudiPublico,
   linhasDoRelatorio,
   type DependenciasDaSonda,
@@ -91,10 +92,17 @@ export function retratoDe(numero: string, json: unknown): RetratoParaComparar {
   const movs = Array.isArray(p.movimentacoes) ? (p.movimentacoes as Linha[]) : [];
   let maisRecente: number | null = null;
   let temMni = false;
+  const mniPorDia = new Map<string, number>();
   for (const m of movs) {
     const t = typeof m['data'] === 'string' ? new Date(m['data']).getTime() : NaN;
     if (!Number.isNaN(t) && (maisRecente === null || t > maisRecente)) maisRecente = t;
-    if (m['fonte'] === 'mni') temMni = true;
+    if (m['fonte'] === 'mni') {
+      temMni = true;
+      if (!Number.isNaN(t)) {
+        const dia = diaEmSaoPaulo(new Date(t));
+        mniPorDia.set(dia, (mniPorDia.get(dia) ?? 0) + 1);
+      }
+    }
   }
   return {
     numero,
@@ -103,6 +111,7 @@ export function retratoDe(numero: string, json: unknown): RetratoParaComparar {
     movimentacoes: movs.length,
     maisRecente: maisRecente === null ? null : new Date(maisRecente),
     temLinhasDoMni: temMni,
+    mniPorDia,
   };
 }
 
