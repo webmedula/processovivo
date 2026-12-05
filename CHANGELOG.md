@@ -9,6 +9,14 @@ na raiz do projeto, ou o campo `versao` na resposta de `GET /health`.
 
 ---
 
+## [0.79.2] — 2026-12-05
+
+### Sonda do Projudi público: por que os atos faltam, e a mediana certa
+
+- Para cada ato que o serviço público mostra e as linhas do MNI não têm, a sonda diz o que o banco guarda: a lista completa com senha foi lida DEPOIS do ato (o Projudi não o entregou), a varredura passou depois sem ler a lista (o atalho "mudou?" não percebeu) ou nenhuma verificação aconteceu depois dele. Usa `pasta_listagens.listada_em` e `acompanhamentos.sincronizado_em`, só leitura, sem chamada nova.
+- Correção: p50, p95 e a mediana da idade saíam iguais ao máximo (o percentil era pedido como 50 e 95 em vez de 0,5 e 0,95).
+- Nada muda para o usuário final: sem tela, rota, banco nem variável.
+
 ## [0.79.1] — 2026-12-05
 
 A sonda do webservice público do Projudi diz quais atos faltam (pedido do dono, 05/12/2026: em 2 processos o serviço público mostrou um ato que a varredura com senha não gravou, e o diagnóstico mostrou que a varredura está funcionando). **Nada muda para o usuário final.**

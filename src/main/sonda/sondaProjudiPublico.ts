@@ -66,6 +66,10 @@ export interface RetratoParaComparar {
    * É com isto que a sonda conta os atos que o serviço público mostra e o MNI não entregou (v0.79.1).
    */
   readonly mniPorDia?: ReadonlyMap<string, number>;
+  /** Quando a lista completa do Projudi (MNI) foi lida pela última vez para esta conta (v0.79.2). */
+  readonly leituraCompletaEm?: Date | null;
+  /** Última verificação que deu certo (a varredura passou por aqui, com ou sem leitura completa). */
+  readonly verificadoEm?: Date | null;
 }
 
 export interface OpcoesDaSonda {
@@ -123,6 +127,17 @@ export interface RelatorioDaSonda {
       readonly tipos: Readonly<Record<string, number>>;
       /** O contrário: linhas do MNI a mais que o público no mesmo dia. */
       readonly sobrandoNoMni: number;
+      /**
+       * Por que cada ato falta, pelo que o banco guarda (v0.79.2): a lista completa foi lida DEPOIS
+       * do ato (o Projudi não o entregou com senha), a varredura passou depois sem ler a lista (o
+       * atalho "mudou?" não percebeu), ou nenhuma verificação aconteceu depois dele.
+       */
+      readonly causa: {
+        readonly leituraCompletaDepois: number;
+        readonly varreduraDepoisSemLeitura: number;
+        readonly semVerificacaoDepois: number;
+        readonly semDataDeLeitura: number;
+      };
     };
   };
   readonly pendencias: {
@@ -321,6 +336,7 @@ export function numeroFormatado(numero: string): string {
 }
 
 const DIA_MS = 86_400_000;
+const HORA_MS = 3_600_000;
 
 export async function executarSondaProjudiPublico(
   retratos: readonly RetratoParaComparar[],
@@ -378,6 +394,12 @@ export async function executarSondaProjudiPublico(
     atosComMaisDeDoisDias: 0,
     tipos: {} as Record<string, number>,
     sobrandoNoMni: 0,
+    causa: {
+      leituraCompletaDepois: 0,
+      varreduraDepoisSemLeitura: 0,
+      semVerificacaoDepois: 0,
+      semDataDeLeitura: 0,
+    },
   };
   const somar = (onde: Record<string, number>, tipo: string): void => {
     onde[tipo] = (onde[tipo] ?? 0) + 1;
@@ -455,6 +477,15 @@ export async function executarSondaProjudiPublico(
           somar(fora.tipos, a.tipo);
           if (opcoes.agora.getTime() - a.data.getTime() > 2 * DIA_MS)
             fora.atosComMaisDeDoisDias++;
+          // Uma hora de folga: ato registrado no mesmo instante da leitura não prova nada.
+          const t = a.data.getTime() + HORA_MS;
+          const leitura = retrato.leituraCompletaEm?.getTime();
+          const verificado = retrato.verificadoEm?.getTime();
+          if (leitura !== undefined && leitura > t) fora.causa.leituraCompletaDepois++;
+          else if (verificado !== undefined && verificado > t) {
+            if (leitura === undefined) fora.causa.semDataDeLeitura++;
+            else fora.causa.varreduraDepoisSemLeitura++;
+          } else fora.causa.semVerificacaoDepois++;
         }
       }
       if (faltou) fora.processosComFalta++;
@@ -555,7 +586,7 @@ export function linhasDoRelatorio(r: RelatorioDaSonda, pausaMs: number): string[
     const ms = r.chamadas.filter((c) => c.operacao === op).map((c) => c.ms);
     const kb = r.chamadas.filter((c) => c.operacao === op).map((c) => c.bytes / 1024);
     linhas.push(
-      `  ${op.padEnd(13)} ${String(ms.length).padStart(3)} chamadas · tempo p50 ${n0(percentil(ms, 50))} ms, p95 ${n0(percentil(ms, 95))} ms, máx ${n0(ms.length ? Math.max(...ms) : undefined)} ms · tamanho médio ${n1(media(kb))} KB`,
+      `  ${op.padEnd(13)} ${String(ms.length).padStart(3)} chamadas · tempo p50 ${n0(percentil(ms, 0.5))} ms, p95 ${n0(percentil(ms, 0.95))} ms, máx ${n0(ms.length ? Math.max(...ms) : undefined)} ms · tamanho médio ${n1(media(kb))} KB`,
     );
   }
   const m = r.movimentacoes;
@@ -571,7 +602,7 @@ export function linhasDoRelatorio(r: RelatorioDaSonda, pausaMs: number): string[
     `    desses, sem leitura do Projudi pelo MNI (contas sem senha cadastrada): ${m.processosComMaisNovasSemMni}`,
   );
   linhas.push(
-    `  idade da mais nova que falta no retrato: mediana ${n1(percentil(m.diasDaMaisNovaQueFalta, 50))} dias, máx ${n1(m.diasDaMaisNovaQueFalta.length ? Math.max(...m.diasDaMaisNovaQueFalta) : undefined)} dias`,
+    `  idade da mais nova que falta no retrato: mediana ${n1(percentil(m.diasDaMaisNovaQueFalta, 0.5))} dias, máx ${n1(m.diasDaMaisNovaQueFalta.length ? Math.max(...m.diasDaMaisNovaQueFalta) : undefined)} dias`,
   );
   linhas.push(
     `  retratos que já têm linhas do Projudi pelo MNI: ${m.retratosComMni} · datas que a sonda não soube ler: ${m.datasIlegiveis}`,
@@ -596,6 +627,19 @@ export function linhasDoRelatorio(r: RelatorioDaSonda, pausaMs: number): string[
     );
     if (f.atos > 0) linhas.push(`  tipo dos que faltam: ${tiposEmLinha(f.tipos)}`);
     linhas.push(`  o contrário (o MNI tem e o serviço público não): ${f.sobrandoNoMni}`);
+    if (f.atos > 0) {
+      const c = f.causa;
+      linhas.push('  por que faltam, pelo que o banco guarda:');
+      linhas.push(
+        `    a lista completa com senha foi lida DEPOIS do ato e não o trouxe: ${c.leituraCompletaDepois}`,
+      );
+      linhas.push(
+        `    a varredura passou depois do ato, mas sem ler a lista completa (o atalho "mudou?" não percebeu): ${c.varreduraDepoisSemLeitura}`,
+      );
+      linhas.push(`    nenhuma verificação depois do ato: ${c.semVerificacaoDepois}`);
+      if (c.semDataDeLeitura > 0)
+        linhas.push(`    sem data de leitura completa guardada: ${c.semDataDeLeitura}`);
+    }
   }
   const p = r.pendencias;
   linhas.push('');
